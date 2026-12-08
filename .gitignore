@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+.env
+data/gtfs.zip
+data/gtfs.prev.zip
+data/demo_gtfs.zip
+data/alerts.json
+mobile/node_modules/
+mobile/www/
+mobile/dev/*.zip

@@ -1,0 +1,8 @@
+node_modules/
+www/
+dev/*.zip
+dev/*.pb
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties

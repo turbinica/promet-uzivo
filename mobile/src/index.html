@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="hr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<meta name="theme-color" content="#0a2346">
+<title>Promet uživo</title>
+<link rel="stylesheet" href="leaflet/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="karta" aria-label="Karta vozila"></div>
+
+<div class="gore">
+  <label class="trazilica">
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#8fa6c8" stroke-width="2.2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="trazi" type="search" placeholder="Traži stanicu ili liniju" autocomplete="off" enterkeyhint="search">
+    <button class="okrugli" id="ocisti" hidden aria-label="Obriši pretragu" style="width:2rem;height:2rem;box-shadow:none;background:none">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#8fa6c8" stroke-width="2.4"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+  </label>
+  <button class="okrugli" id="lociraj" aria-label="Moja lokacija">
+    <svg viewBox="0 0 24 24" fill="none" stroke="#ffc629" stroke-width="2.2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+  </button>
+</div>
+<div class="vrste" id="vrste" role="group" aria-label="Vrste vozila"></div>
+<div class="stanje-traka" id="stanje"><span class="uzivo"></span><span>…</span></div>
+
+<section class="ploca" id="ploca" aria-label="Informacije">
+  <div class="rucka" id="rucka"><span></span></div>
+  <nav class="kartice" id="kartice" role="tablist">
+    <button role="tab" data-k="blizu" aria-selected="true">Stanice</button>
+    <button role="tab" data-k="linije" aria-selected="false">Linije</button>
+    <button role="tab" data-k="poteskoce" aria-selected="false">Poteškoće<span class="broj" id="broj-pot" hidden></span></button>
+  </nav>
+  <div class="sadrzaj" id="sadrzaj"></div>
+</section>
+
+<div class="zaslon" id="zaslon" hidden></div>
+
+<div class="ucitavanje" id="ucitavanje">
+  <div>
+    <h1>Promet uživo</h1>
+    <p style="color:var(--magla)">Zagrebački tramvaji i autobusi</p>
+    <div class="tramvaj-crta"></div>
+    <p id="napredak">Pokretanje…</p>
+    <div id="greska-ucitavanja"></div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

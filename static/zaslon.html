@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="hr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Info-zaslon — Promet uživo</title>
+<link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="/static/style.css?v=2">
+</head>
+<body>
+<div class="zaslon">
+  <header class="z-vrh">
+    <button class="z-stanica" id="z-stanica" aria-label="Promijeni stanicu">
+      <span class="mala">Stanica (dodirnite za promjenu)</span>
+      <span class="ime" id="z-ime">…</span>
+    </button>
+    <div class="z-linije" id="z-linije"></div>
+    <div class="z-sat"><div class="vrijeme" id="z-sat"></div><div class="datum" id="z-datum"></div></div>
+  </header>
+
+  <section class="z-tablica" aria-live="polite">
+    <div class="z-zaglavlje"><span>Linija</span><span>Smjer</span><span>Polazak</span><span>Za</span></div>
+    <div id="z-redovi"></div>
+  </section>
+
+  <aside class="z-desno" id="z-desno">
+    <div id="z-karta"></div>
+    <div class="z-legenda">
+      <span><span class="tramvaj" style="background:#fff;color:#0e2f5c">T</span>tramvaj</span>
+      <span><span class="tramvaj bus" style="background:#e3e9f2;color:#0e2f5c">A</span>autobus</span>
+      <span><span class="tramvaj raspored" style="background:#fff;color:#0e2f5c">6</span>prema voznom redu, bez podataka uživo</span>
+    </div>
+  </aside>
+
+  <footer class="z-dno" id="z-dno">
+    <div class="znak" id="z-znak">Promet</div>
+    <div class="traka"><div class="tekst" id="z-traka">Učitavanje…</div></div>
+  </footer>
+</div>
+<div class="z-status" id="z-status"></div>
+
+<div class="odabir" id="odabir" role="dialog" aria-modal="true" aria-labelledby="odabir-naslov">
+  <header><h2 id="odabir-naslov">Odaberite stanicu</h2><button class="zatvori" id="zatvori">Zatvori</button></header>
+  <div class="upis" id="upis"><span id="upis-tekst"></span><span class="kursor"></span></div>
+  <div class="rezultati" id="rezultati"></div>
+  <div class="tipkovnica" id="tipkovnica"></div>
+</div>
+
+<script src="/static/vendor/leaflet/leaflet.js"></script>
+<script src="/static/common.js?v=2"></script>
+<script>
+const P = new URLSearchParams(location.search);
+const FIKSNA = P.get("stanica");                 // stanica postavljena u adresi = "kućna" stanica kioska
+const BEZ_KARTE = P.get("mapa") === "0";
+const VRSTE = P.get("vrsta") ? new Set(P.get("vrsta").split(",")) : null;   // npr. ?vrsta=tram
+const vrstaOk = (k) => !VRSTE || VRSTE.has(k);
+const POVRATAK_MS = 120000;                      // nakon 2 min bez dodira vraća se na kućnu stanicu
+
+const Z = { stanica: null, podaci: null, primljeno: 0, stanice: [], linije: [], upis: "", zadnjiDodir: Date.now() };
+function lsGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); } catch {} }
+
+let map, sloj, oznakaStanice, trase;
+
+async function init() {
+  const [meta, stanice, linije] = await Promise.all([API.get("/api/meta"), API.get("/api/stops"), API.get("/api/lines")]);
+  Z.stanice = stanice.filter((s) => s.kinds.some(vrstaOk)); Z.linije = linije;
+  Z.poId = Object.fromEntries(linije.map((l) => [l.id, l]));
+  Z.stanica = FIKSNA || lsGet("zaslon-stanica") || (Z.stanice.find((s) => s.name === "Trg bana Jelačića") || Z.stanice[0]).id;
+
+  if (BEZ_KARTE) {
+    document.getElementById("z-desno").remove();
+    document.querySelector(".zaslon").style.gridTemplateColumns = "1fr";
+  } else {
+    map = L.map("z-karta", { zoomControl: false, attributionControl: true, dragging: true, scrollWheelZoom: false });
+    L.tileLayer(meta.tiles.url, { attribution: meta.tiles.attribution, maxZoom: 19 }).addTo(map);
+    trase = L.layerGroup().addTo(map);
+    const shapes = await API.get("/api/shapes");
+    const platno = L.canvas();
+    for (const s of shapes) {
+      if (!vrstaOk(s.kind)) continue;
+      L.polyline(s.points, { color: s.kind === "bus" ? "#5b7299" : Z.poId[s.route_id]?.color, weight: s.kind === "bus" ? 3 : 5,
+        opacity: 0.5, interactive: false, _rid: s.route_id, renderer: platno }).addTo(trase);
+    }
+    sloj = new SlojTramvaja(map, { mala: false });
+  }
+  if (meta.demo) document.querySelector(".z-stanica .mala").insertAdjacentHTML("beforeend", ` <span class="demo-oznaka">DEMO podaci</span>`);
+
+  postaviStanicu(Z.stanica);
+  setInterval(ucitaj, 15000);
+  setInterval(ucitajObavijesti, 30000);
+  setInterval(kucanje, 1000);
+  if (!BEZ_KARTE) { setInterval(ucitajVozila, 5000); }
+  pripremiOdabir();
+  document.addEventListener("pointerdown", () => (Z.zadnjiDodir = Date.now()));
+}
+
+function postaviStanicu(id) {
+  Z.stanica = id; Z.podaci = null;
+  if (!FIKSNA) lsSet("zaslon-stanica", id);
+  const st = Z.stanice.find((s) => s.id === id);
+  document.getElementById("z-ime").textContent = st ? st.name : id;
+  document.getElementById("z-linije").innerHTML = st ? badgeviZaRute(st.routes.filter((r) => vrstaOk(Z.poId[r]?.kind)), Z.poId, 10) : "";
+  if (map && st) {
+    map.setView([st.lat, st.lon], 14);
+    oznakaStanice?.remove();
+    oznakaStanice = L.circleMarker([st.lat, st.lon], { radius: 12, color: "#ffc629", weight: 5, fillColor: "#0e2f5c", fillOpacity: 1 }).addTo(map);
+    const moje = new Set(st.routes);
+    trase.eachLayer((p) => p.setStyle({ opacity: moje.has(p.options._rid) ? 0.75 : 0.08 }));
+  }
+  ucitaj(); ucitajObavijesti(); ucitajVozila();
+}
+
+async function ucitaj() {
+  const id = Z.stanica;
+  try {
+    const d = await API.get(`/api/arrivals?stop=${encodeURIComponent(id)}&limit=30`);
+    if (id !== Z.stanica) return;
+    const prvi = !Z.podaci;
+    Z.podaci = d; Z.primljeno = Date.now();
+    crtajRedove();
+    if (prvi) ucitajVozila();
+  } catch {
+    document.getElementById("z-redovi").innerHTML = `<div class="z-prazno">Podaci trenutačno nisu dostupni. Zaslon se sam ponovno povezuje.</div>`;
+  }
+}
+
+function crtajRedove() {
+  const d = Z.podaci;
+  if (!d) return;
+  const proteklo = (Date.now() - Z.primljeno) / 1000;
+  // koliko redaka stane u slobodni prostor
+  const kutija = document.querySelector(".z-tablica");
+  const visRed = document.querySelector(".z-red")?.offsetHeight || 90;
+  const maxRed = Math.max(3, Math.floor((kutija.clientHeight - 50) / visRed));
+  const redovi = d.arrivals.filter((a) => vrstaOk(a.kind)).map((a) => ({ ...a, eta_s: a.eta_s - proteklo })).filter((a) => a.eta_s > -30).slice(0, maxRed);
+  document.getElementById("z-redovi").innerHTML = redovi.map((a) => {
+    const m = minute(a.eta_s);
+    const pod = a.canceled ? "otkazano" : a.live ? (Math.abs(a.delay) >= 120 ? kasnjenje(a.delay) : "") : "prema voznom redu";
+    const min = a.canceled ? `<span class="min">otkazano</span>`
+      : m.stize ? `<span class="min stize">stiže</span>` : `<span class="min">${m.tekst}<small>min</small></span>`;
+    return `<div class="z-red ${a.canceled ? "otkazan" : ""}">
+      ${badge(a)}
+      <span class="smjer">${esc(a.headsign)}${pod ? `<small class="${a.delay >= 120 ? "kasni" : ""}">${esc(pod)}</small>` : ""}</span>
+      <span class="sat">${esc(a.expected)}</span>${min}</div>`;
+  }).join("") || `<div class="z-prazno">U sljedećih 90 minuta s ove stanice nema polazaka.</div>`;
+}
+
+async function ucitajVozila() {
+  if (!sloj || !Z.podaci) return;
+  try {
+    const d = await API.get("/api/vehicles");
+    const moje = new Set(Z.podaci.lines.map((l) => l.id));
+    sloj.azuriraj(d.vehicles, (v) => moje.has(v.route_id) && vrstaOk(v.kind));
+  } catch {}
+}
+
+async function ucitajObavijesti() {
+  let al = [];
+  try { al = await API.get(`/api/alerts?stop=${encodeURIComponent(Z.stanica)}`); } catch { return; }
+  const znak = document.getElementById("z-znak");
+  const traka = document.getElementById("z-traka");
+  const dno = document.getElementById("z-dno");
+  if (!al.length) {
+    dno.className = "z-dno"; dno.style.removeProperty("--sev");
+    znak.textContent = "Promet";
+    traka.className = "tekst";
+    traka.textContent = "Linije na ovoj stanici voze bez poznatih poteškoća.";
+    return;
+  }
+  const najgora = al[0].severity || "info";
+  dno.className = `z-dno sev-${najgora}`;
+  znak.textContent = SEV_NAZIV[najgora];
+  traka.innerHTML = al.map((a) => `<b>${(a.lines || []).length && !/linij/i.test(a.title) ? "Linija " + a.lines.join(", ") + ": " : ""}${esc(a.title)}.</b>${esc(a.text || "")}`).join('<span class="razmak"></span>');
+  // klizi samo ako tekst ne stane
+  traka.className = "tekst";
+  requestAnimationFrame(() => {
+    if (traka.scrollWidth > traka.parentElement.clientWidth) {
+      traka.className = "tekst klizi";
+      traka.style.setProperty("--trajanje", `${Math.max(18, traka.scrollWidth / 90)}s`);
+    }
+  });
+}
+
+function kucanje() {
+  const d = new Date();
+  document.getElementById("z-sat").textContent = satTekst(d);
+  document.getElementById("z-datum").textContent = datumTekst(d);
+  crtajRedove();
+  if (FIKSNA && Z.stanica !== FIKSNA && Date.now() - Z.zadnjiDodir > POVRATAK_MS) { zatvoriOdabir(); postaviStanicu(FIKSNA); }
+}
+
+// ---------------------------------------------------------------- odabir stanice (dodirni zaslon)
+const TIPKE = ["E", "R", "T", "Z", "U", "I", "O", "P", "Š", "Đ", "Ž", "⌫", "A", "S", "D", "F", "G", "H", "J", "K", "L", "Č", "Ć", "C", "V", "B", "N", "M", "-", "."];
+function pripremiOdabir() {
+  const tk = document.getElementById("tipkovnica");
+  tk.innerHTML = TIPKE.map((t) => `<button data-t="${t}" aria-label="${t === "⌫" ? "Obriši" : t}">${t}</button>`).join("")
+    + `<button class="siroka" data-t=" ">razmak</button><button class="siroka" data-t="CLR">obriši sve</button>`;
+  tk.addEventListener("click", (e) => {
+    const t = e.target.closest("button")?.dataset.t;
+    if (!t) return;
+    if (t === "⌫") Z.upis = Z.upis.slice(0, -1);
+    else if (t === "CLR") Z.upis = "";
+    else Z.upis += t.toLowerCase();
+    rezultati();
+  });
+  document.getElementById("z-stanica").addEventListener("click", otvoriOdabir);
+  document.getElementById("zatvori").addEventListener("click", zatvoriOdabir);
+  document.addEventListener("keydown", (e) => {
+    if (!document.getElementById("odabir").classList.contains("otvoren")) return;
+    if (e.key === "Escape") zatvoriOdabir();
+    else if (e.key === "Backspace") { Z.upis = Z.upis.slice(0, -1); rezultati(); }
+    else if (e.key.length === 1) { Z.upis += e.key.toLowerCase(); rezultati(); }
+  });
+}
+function otvoriOdabir() { Z.upis = ""; document.getElementById("odabir").classList.add("otvoren"); rezultati(); document.getElementById("zatvori").focus(); }
+function zatvoriOdabir() { document.getElementById("odabir").classList.remove("otvoren"); }
+function rezultati() {
+  document.getElementById("upis-tekst").textContent = Z.upis;
+  const lst = Z.stanice.filter((s) => !Z.upis || fold(s.name).includes(fold(Z.upis))).slice(0, 24);
+  const el = document.getElementById("rezultati");
+  el.innerHTML = lst.map((s) => `<button data-s="${esc(s.id)}"><span>${esc(s.name)}</span><span class="linije">${badgeviZaRute(s.routes.filter((r) => vrstaOk(Z.poId[r]?.kind)), Z.poId, 6)}</span></button>`).join("")
+    || `<p class="z-prazno">Nema stanice s tim nazivom. Obrišite dio upisa.</p>`;
+  el.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { zatvoriOdabir(); postaviStanicu(b.dataset.s); }));
+}
+
+init().catch((e) => (document.getElementById("z-redovi").innerHTML = `<div class="z-prazno">Poslužitelj nije dostupan: ${esc(e.message)}</div>`));
+</script>
+</body>
+</html>

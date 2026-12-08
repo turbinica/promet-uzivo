@@ -1,0 +1,11 @@
+[
+  {
+    "id": "primjer1",
+    "title": "Radovi na Savskoj cesti",
+    "text": "Linija 4 vozi izmijenjenom trasom do daljnjega. (PRIMJER obavijesti)",
+    "routes": ["4"],
+    "stops": [],
+    "severity": "warning",
+    "until": null
+  }
+]

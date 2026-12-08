@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Promet uživo</string>
+    <string name="title_activity_main">Promet uživo</string>
+    <string name="package_name">hr.prometuzivo.app</string>
+    <string name="custom_url_scheme">hr.prometuzivo.app</string>
+</resources>

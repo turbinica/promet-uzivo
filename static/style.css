@@ -1,0 +1,255 @@
+/* Tramvaj uživo — zajednički stil
+   Paleta polazi od plave boje zagrebačkih tramvaja i žutih brojki na stajališnim zaslonima. */
+@font-face {
+  font-family: "Overpass";
+  src: url("vendor/fonts/overpass-latin-ext-wght-normal.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  unicode-range: U+0100-02AF, U+0304, U+0308, U+0329, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Overpass";
+  src: url("vendor/fonts/overpass-latin-wght-normal.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  --plava: #0e2f5c;        /* tramvajska plava — osnovna površina */
+  --plava-duboka: #0a2346; /* ploče i retci */
+  --plava-crta: #1d4478;   /* razdjelnici */
+  --kreda: #f2f5fa;        /* tekst */
+  --magla: #8fa6c8;        /* sporedni tekst */
+  --signal: #ffc629;       /* vremena dolaska */
+  --upozorenje: #ff9f1c;
+  --kriticno: #e8473c;
+  --uredu: #4cc38a;
+  --r-mala: 6px;
+  --r-tramvaj: 14px 14px 6px 6px; /* oznaka linije u obliku čela tramvaja */
+  font-family: "Overpass", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--kreda);
+  background: var(--plava);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--plava); line-height: 1.4; -webkit-font-smoothing: antialiased; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--signal); outline-offset: 2px; }
+
+/* Oznaka linije: zaobljeni vrh kao čelo tramvaja */
+.linija {
+  display: inline-grid; place-items: center;
+  min-width: 2.1em; height: 1.75em; padding: 0.12em 0.4em 0;
+  border-radius: var(--r-tramvaj);
+  font-weight: 800; line-height: 1; letter-spacing: -0.02em;
+  box-shadow: inset 0 -0.18em 0 rgba(0, 0, 0, 0.22);
+}
+/* autobus: ravna, pravokutna oznaka — tramvaj ima zaobljeno čelo */
+.linija.bus { border-radius: 4px; box-shadow: inset 0 0 0 1.5px rgba(14, 47, 92, 0.35); }
+.vise { color: var(--magla); font-size: 0.85em; align-self: center; margin-left: 0.15rem; }
+.uzivo-tocka {
+  display: inline-block; width: 0.55em; height: 0.55em; border-radius: 50%;
+  background: var(--uredu); vertical-align: middle;
+  animation: puls 2s ease-in-out infinite;
+}
+@keyframes puls { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) {
+  .uzivo-tocka { animation: none; }
+  * { scroll-behavior: auto !important; transition: none !important; }
+}
+.sev-critical { --sev: var(--kriticno); }
+.sev-warning { --sev: var(--upozorenje); }
+.sev-info { --sev: var(--magla); }
+
+/* ============================================================ KARTA (index) */
+.app { display: grid; grid-template-columns: 400px 1fr; grid-template-rows: auto 1fr; height: 100vh; height: 100dvh; }
+.vrh {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: 1rem;
+  padding: 0.6rem 1rem; background: var(--plava-duboka); border-bottom: 1px solid var(--plava-crta);
+}
+.vrh h1 { margin: 0; font-size: 1.15rem; font-weight: 800; letter-spacing: -0.01em; }
+.vrh .status { color: var(--magla); font-size: 0.85rem; display: flex; align-items: center; gap: 0.4rem; }
+.vrh .sat { margin-left: auto; font-size: 1.35rem; font-weight: 700; color: var(--signal); }
+.vrh a { color: var(--magla); font-size: 0.9rem; }
+.vrste { display: flex; gap: 0.35rem; }
+.vrste button {
+  background: none; border: 1px solid var(--plava-crta); color: var(--magla); border-radius: 999px;
+  padding: 0.2rem 0.75rem; font-size: 0.85rem; font-weight: 600;
+}
+.vrste button[aria-pressed="true"] { background: var(--kreda); color: var(--plava-duboka); border-color: var(--kreda); }
+.podnaslov { display: flex; align-items: center; justify-content: space-between; margin: 1.1rem 0 0.2rem; color: var(--magla); font-size: 0.9rem; font-weight: 700; }
+.podnaslov:first-child { margin-top: 0.4rem; }
+.demo-oznaka { background: var(--signal); color: var(--plava-duboka); font-weight: 800; font-size: 0.75rem; padding: 0.15rem 0.5rem; border-radius: var(--r-mala); }
+
+.ploca { overflow: hidden; display: flex; flex-direction: column; background: var(--plava); border-right: 1px solid var(--plava-crta); }
+.kartice { display: flex; border-bottom: 1px solid var(--plava-crta); }
+.kartice button {
+  flex: 1; background: none; border: 0; padding: 0.75rem 0.5rem; color: var(--magla); font-weight: 600;
+  border-bottom: 3px solid transparent;
+}
+.kartice button[aria-selected="true"] { color: var(--kreda); border-bottom-color: var(--signal); }
+.kartice .broj { background: var(--kriticno); color: #fff; border-radius: 999px; font-size: 0.75rem; padding: 0 0.45rem; margin-left: 0.3rem; }
+.sadrzaj { overflow-y: auto; flex: 1; padding: 0.75rem 1rem 2rem; }
+.trazi { width: 100%; padding: 0.7rem 0.9rem; border-radius: var(--r-mala); border: 1px solid var(--plava-crta); background: var(--plava-duboka); }
+.trazi::placeholder { color: var(--magla); }
+.gumb-tekst { background: none; border: 0; color: var(--signal); padding: 0.5rem 0; font-weight: 600; }
+
+.popis { list-style: none; margin: 0.5rem 0 0; padding: 0; }
+.popis li > button {
+  width: 100%; text-align: left; display: flex; align-items: center; gap: 0.6rem;
+  background: none; border: 0; padding: 0.6rem 0.25rem; border-bottom: 1px solid var(--plava-crta);
+}
+.popis li > button:hover { background: var(--plava-duboka); }
+.popis .ime { flex: 1; font-weight: 600; }
+.popis .linije { display: flex; gap: 0.25rem; font-size: 0.75rem; }
+.popis .udaljenost { color: var(--magla); font-size: 0.85rem; }
+
+.linija-red { display: grid; grid-template-columns: auto 1fr auto; gap: 0.75rem; align-items: center; padding: 0.55rem 0; border-bottom: 1px solid var(--plava-crta); }
+.linija-red .opis { font-size: 0.9rem; }
+.linija-red .opis small { display: block; color: var(--magla); }
+.linija-red input { width: 1.2rem; height: 1.2rem; accent-color: var(--signal); }
+.stanje { width: 0.7rem; height: 0.7rem; border-radius: 50%; display: inline-block; background: var(--uredu); margin-right: 0.3rem; }
+.stanje.warning { background: var(--upozorenje); } .stanje.critical { background: var(--kriticno); }
+
+.obavijest { border-left: 4px solid var(--sev); padding: 0.6rem 0.8rem; margin: 0 0 0.75rem; background: var(--plava-duboka); border-radius: 0 var(--r-mala) var(--r-mala) 0; }
+.obavijest h3 { margin: 0 0 0.2rem; font-size: 1rem; display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap; }
+.obavijest p { margin: 0; color: var(--magla); font-size: 0.9rem; }
+.obavijest .izvor { font-size: 0.75rem; color: var(--magla); margin-top: 0.3rem; }
+.prazno { color: var(--magla); padding: 1rem 0; }
+
+.naslov-stanice { display: flex; align-items: baseline; gap: 0.5rem; margin: 0.25rem 0 0.5rem; }
+.naslov-stanice h2 { margin: 0; font-size: 1.45rem; letter-spacing: -0.015em; line-height: 1.15; }
+.natrag { background: none; border: 0; color: var(--magla); padding: 0; font-size: 0.9rem; }
+.dolasci { list-style: none; padding: 0; margin: 0; }
+.dolazak { display: grid; grid-template-columns: 3rem 1fr auto; align-items: center; gap: 0.75rem; padding: 0.6rem 0; border-bottom: 1px solid var(--plava-crta); }
+.dolazak .linija { font-size: 1.05rem; }
+.dolazak .smjer { font-weight: 600; }
+.dolazak .smjer small { display: block; color: var(--magla); font-weight: 400; font-size: 0.8rem; }
+.dolazak .min { color: var(--signal); font-weight: 800; font-size: 1.5rem; text-align: right; line-height: 1; }
+.dolazak .min small { font-size: 0.8rem; font-weight: 600; margin-left: 0.1rem; }
+.dolazak.otkazan .smjer, .dolazak.otkazan .min { text-decoration: line-through; color: var(--magla); }
+.kasni { color: var(--upozorenje); }
+.akcije { display: flex; gap: 1rem; margin-top: 0.75rem; }
+.akcije a { color: var(--signal); font-weight: 600; }
+
+.voznja-stanice { list-style: none; padding: 0; margin: 0.5rem 0 0; position: relative; }
+.voznja-stanice li { display: grid; grid-template-columns: 1.2rem 1fr auto; gap: 0.5rem; padding: 0.3rem 0; align-items: center; }
+.voznja-stanice .kruzic { width: 0.75rem; height: 0.75rem; border-radius: 50%; border: 3px solid var(--boja); background: var(--plava); justify-self: center; }
+.voznja-stanice li.prosla { color: var(--magla); }
+.voznja-stanice li.prosla .kruzic { background: var(--boja); }
+.voznja-stanice .vrijeme { color: var(--signal); font-weight: 700; }
+.voznja-stanice li.prosla .vrijeme { color: var(--magla); font-weight: 400; }
+
+#karta { height: 100%; background: #cfd8e3; }
+.leaflet-container { font-family: inherit; }
+.tramvaj-ikona { background: none; border: 0; }
+.tramvaj {
+  position: relative; display: grid; place-items: center; width: 30px; height: 30px;
+  border-radius: 50%; font-weight: 800; font-size: 13px; line-height: 1; padding-top: 2px;
+  border: 2px solid #fff; box-shadow: 0 1px 4px rgba(10, 35, 70, 0.55);
+}
+.tramvaj.bus { border-radius: 7px; border-color: #0e2f5c; }
+.tramvaj.raspored { opacity: 0.72; border-style: dashed; }
+.tramvaj .strelica {
+  position: absolute; inset: -9px; pointer-events: none;
+}
+.tramvaj .strelica::before {
+  content: ""; position: absolute; left: 50%; top: 0; transform: translateX(-50%);
+  border: 6px solid transparent; border-bottom: 7px solid var(--c); border-top: 0;
+}
+.stanica-tocka { background: #fff; border: 2px solid var(--plava); border-radius: 50%; }
+.leaflet-tooltip.oznaka-stanice { background: var(--plava-duboka); color: var(--kreda); border: 0; font-weight: 600; box-shadow: none; }
+.leaflet-tooltip.oznaka-stanice::before { display: none; }
+
+@media (max-width: 760px) {
+  .app { grid-template-columns: 1fr; grid-template-rows: auto 45vh 1fr; }
+  .ploca { order: 3; border-right: 0; border-top: 1px solid var(--plava-crta); }
+  .vrh .status span.tekst { display: none; }
+}
+
+/* ============================================================ ZASLON (kiosk) */
+.zaslon { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); grid-template-rows: auto 1fr auto; height: 100vh; height: 100dvh; overflow: hidden; }
+.z-vrh { grid-column: 1 / -1; display: flex; align-items: flex-end; gap: 1.5rem; padding: 2.2vh 2.5vw 1.6vh; border-bottom: 2px solid var(--plava-crta); }
+.z-stanica { background: none; border: 0; padding: 0; text-align: left; }
+.z-stanica .mala { display: block; color: var(--magla); font-size: clamp(0.9rem, 1.6vh, 1.3rem); }
+.z-stanica .ime { display: block; font-size: clamp(2rem, 6.4vh, 5.2rem); font-weight: 800; letter-spacing: -0.03em; line-height: 1; }
+.z-linije { display: flex; flex-wrap: wrap; max-width: 40vw; gap: 0.4rem; font-size: clamp(1rem, 2.3vh, 1.7rem); margin-bottom: 0.4rem; }
+.z-sat { margin-left: auto; text-align: right; }
+.z-sat .vrijeme { font-size: clamp(2rem, 6.4vh, 5.2rem); font-weight: 700; color: var(--signal); line-height: 1; }
+.z-sat .datum { color: var(--magla); font-size: clamp(0.9rem, 1.8vh, 1.4rem); }
+
+.z-tablica { padding: 0 2.5vw; overflow: hidden; display: flex; flex-direction: column; }
+.z-zaglavlje, .z-red { display: grid; grid-template-columns: 5.2em minmax(0, 1fr) 5.5em 4.6em; gap: 1.2vw; align-items: center; }
+.z-zaglavlje { color: var(--magla); font-size: clamp(0.8rem, 1.6vh, 1.2rem); padding: 1.2vh 0 0.6vh; }
+.z-zaglavlje span:nth-child(n+3) { text-align: right; }
+.z-red { font-size: clamp(1.2rem, 4vh, 3.2rem); padding: 1.15vh 0; border-bottom: 1px solid var(--plava-crta); }
+.z-red .linija { font-size: 0.95em; width: 100%; }
+.z-red .smjer { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.015em; }
+.z-red .smjer small { display: block; font-size: 0.42em; font-weight: 500; color: var(--magla); letter-spacing: 0; }
+.z-red .sat { text-align: right; color: var(--magla); font-size: 0.62em; }
+.z-red .min { text-align: right; color: var(--signal); font-weight: 800; line-height: 1; }
+.z-red .min small { font-size: 0.45em; font-weight: 700; margin-left: 0.08em; }
+.z-red .min.stize { font-size: 0.55em; animation: puls 1.4s ease-in-out infinite; }
+.z-red.otkazan .smjer, .z-red.otkazan .min { color: var(--magla); text-decoration: line-through; }
+.z-red.otkazan .min { text-decoration: none; font-size: 0.45em; }
+.z-prazno { color: var(--magla); font-size: clamp(1.2rem, 3vh, 2rem); padding: 4vh 0; }
+
+.z-desno { border-left: 2px solid var(--plava-crta); display: grid; grid-template-rows: 1fr auto; min-height: 0; }
+#z-karta { min-height: 0; }
+.z-legenda { padding: 1.2vh 1.5vw; color: var(--magla); font-size: clamp(0.8rem, 1.5vh, 1.15rem); display: flex; gap: 1.5vw; flex-wrap: wrap; align-items: center; }
+.z-legenda .tramvaj { display: inline-grid; width: 1.4em; height: 1.4em; font-size: 0.75em; vertical-align: middle; margin-right: 0.3em; }
+
+.z-dno { grid-column: 1 / -1; display: flex; align-items: stretch; min-height: 7.5vh; background: var(--plava-duboka); border-top: 2px solid var(--plava-crta); font-size: clamp(1rem, 2.6vh, 2rem); overflow: hidden; }
+.z-dno .znak { display: grid; place-items: center; padding: 0 1.6vw; background: var(--sev, var(--uredu)); color: var(--plava-duboka); font-weight: 800; white-space: nowrap; }
+.z-dno .traka { flex: 1; overflow: hidden; display: flex; align-items: center; position: relative; }
+.z-dno .tekst { white-space: nowrap; padding-left: 2vw; }
+.z-dno .tekst.klizi { animation: klizi var(--trajanje, 30s) linear infinite; padding-left: 100%; }
+.z-dno .tekst b { margin-right: 0.5em; }
+.z-dno .tekst .razmak { display: inline-block; width: 3em; }
+@keyframes klizi { to { transform: translateX(-100%); } }
+@media (prefers-reduced-motion: reduce) { .z-dno .tekst.klizi { animation: none; padding-left: 2vw; } }
+
+.z-status { position: fixed; left: 2.5vw; bottom: 9vh; color: var(--magla); font-size: 0.85rem; display: flex; gap: 0.4rem; align-items: center; }
+
+/* Odabir stanice na dodirnom zaslonu */
+.odabir { position: fixed; inset: 0; background: rgba(10, 35, 70, 0.97); display: none; flex-direction: column; padding: 4vh 4vw; gap: 2vh; z-index: 2000; }
+.odabir.otvoren { display: flex; }
+.odabir header { display: flex; align-items: center; gap: 1rem; }
+.odabir h2 { margin: 0; font-size: clamp(1.4rem, 3.5vh, 2.6rem); flex: 1; }
+.odabir .zatvori { background: none; border: 2px solid var(--magla); border-radius: var(--r-mala); padding: 0.5rem 1.2rem; font-size: clamp(1rem, 2.2vh, 1.6rem); }
+.odabir .upis { font-size: clamp(1.4rem, 4vh, 3rem); padding: 1vh 1.5vw; background: var(--plava); border: 2px solid var(--plava-crta); border-radius: var(--r-mala); min-height: 1.6em; }
+.odabir .upis .kursor { display: inline-block; width: 0.08em; height: 1em; background: var(--signal); vertical-align: -0.12em; animation: puls 1s steps(1) infinite; }
+.odabir .rezultati { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(22rem, 1fr)); gap: 0.6rem; align-content: start; }
+.odabir .rezultati button { text-align: left; background: var(--plava); border: 1px solid var(--plava-crta); border-radius: var(--r-mala); padding: 0.9rem 1rem; font-size: clamp(1rem, 2.3vh, 1.6rem); font-weight: 600; display: flex; justify-content: space-between; gap: 1rem; align-items: center; }
+.odabir .rezultati .linije { display: flex; gap: 0.25rem; font-size: 0.65em; }
+.tipkovnica { display: grid; grid-template-columns: repeat(12, 1fr); gap: 0.5vh 0.4vw; }
+.tipkovnica button { background: var(--plava); border: 1px solid var(--plava-crta); border-radius: var(--r-mala); font-size: clamp(1.1rem, 3vh, 2.2rem); padding: 1.1vh 0; font-weight: 700; }
+.tipkovnica button:active { background: var(--signal); color: var(--plava-duboka); }
+.tipkovnica .siroka { grid-column: span 3; font-size: clamp(0.9rem, 2.2vh, 1.6rem); }
+
+@media (orientation: portrait) {
+  .zaslon { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr) 30vh auto; }
+  .z-desno { grid-row: 3; border-left: 0; border-top: 2px solid var(--plava-crta); }
+  .z-dno { grid-row: 4; font-size: clamp(0.95rem, 3vw, 2rem); }
+  .z-vrh { flex-wrap: wrap; row-gap: 1vh; }
+  .z-stanica .ime { font-size: clamp(1.8rem, 7vw, 5rem); }
+  .z-sat .vrijeme { font-size: clamp(1.8rem, 7vw, 5rem); }
+  .z-zaglavlje, .z-red { grid-template-columns: 3.2em minmax(0, 1fr) 3.4em 3.2em; gap: 2.5vw; }
+  .z-red { font-size: clamp(1.1rem, 4.4vw, 3rem); }
+}
+
+/* ============================================================ ADMIN */
+.admin { max-width: 46rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
+.admin h1 { margin: 0 0 0.25rem; }
+.admin p.uvod { color: var(--magla); margin-top: 0; }
+.admin label { display: block; font-weight: 600; margin: 1rem 0 0.3rem; }
+.admin input[type=text], .admin input[type=password], .admin textarea, .admin select, .admin input[type=datetime-local] {
+  width: 100%; padding: 0.6rem 0.8rem; background: var(--plava-duboka); border: 1px solid var(--plava-crta); border-radius: var(--r-mala); color: var(--kreda); font: inherit;
+}
+.admin textarea { min-height: 5rem; }
+.admin .gumb { background: var(--signal); color: var(--plava-duboka); border: 0; border-radius: var(--r-mala); padding: 0.65rem 1.2rem; font-weight: 800; margin-top: 1rem; }
+.admin .gumb.sporedni { background: none; color: var(--kreda); border: 1px solid var(--magla); }
+.admin .greska { color: var(--kriticno); }
+.admin .izbor-linija { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.admin .izbor-linija label { margin: 0; font-weight: 400; display: flex; align-items: center; gap: 0.25rem; }

@@ -1,0 +1,15 @@
+# systemd servis — kopirati u /etc/systemd/system/ i prilagoditi User i putanju
+[Unit]
+Description=Tramvaj uzivo (live pracenje ZET tramvaja)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=bruce
+WorkingDirectory=/opt/tramvaj-uzivo
+ExecStart=/opt/tramvaj-uzivo/run.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

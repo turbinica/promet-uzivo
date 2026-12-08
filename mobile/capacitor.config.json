@@ -1,0 +1,11 @@
+{
+  "appId": "hr.prometuzivo.app",
+  "appName": "Promet uživo",
+  "webDir": "www",
+  "android": { "backgroundColor": "#0e2f5c" },
+  "plugins": {
+    "CapacitorHttp": { "enabled": false },
+    "SplashScreen": { "launchShowDuration": 0, "backgroundColor": "#0e2f5c" },
+    "StatusBar": { "style": "DARK", "backgroundColor": "#0a2346" }
+  }
+}

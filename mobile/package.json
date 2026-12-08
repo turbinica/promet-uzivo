@@ -1,0 +1,27 @@
+{
+  "name": "tramvaj-uzivo-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Promet uživo — ZET tramvaji i autobusi, Android aplikacija bez poslužitelja",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node build.mjs --dev && npx http-server www -p 8200 -c-1",
+    "android": "node build.mjs && npx cap sync android && npx cap open android",
+    "apk": "node build.mjs && npx cap sync android && cd android && gradlew assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/geolocation": "^7.0.0",
+    "@capacitor/splash-screen": "^7.0.0",
+    "@capacitor/status-bar": "^7.0.0",
+    "fflate": "^0.8.2",
+    "gtfs-realtime-bindings": "^1.1.1",
+    "leaflet": "^1.9.4"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.0.0",
+    "esbuild": "^0.24.0",
+    "http-server": "^14.1.1"
+  }
+}

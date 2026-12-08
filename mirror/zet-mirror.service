@@ -1,0 +1,10 @@
+[Unit]
+Description=Zrcalo ZET-ova voznog reda (GitHub)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=bruce
+WorkingDirectory=/opt/tramvaj-uzivo
+ExecStart=/opt/tramvaj-uzivo/.venv/bin/python mirror/zet_mirror.py /home/bruce/zet-gtfs

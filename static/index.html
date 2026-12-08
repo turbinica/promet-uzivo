@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="hr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Promet uživo — tramvaji i autobusi</title>
+<link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="/static/style.css?v=2">
+</head>
+<body>
+<div class="app">
+  <header class="vrh">
+    <h1>Promet uživo</h1>
+    <div class="vrste" id="vrste" role="group" aria-label="Vrste vozila"></div>
+    <span id="demo" class="demo-oznaka" hidden>DEMO podaci</span>
+    <span class="status" id="status"><span class="uzivo-tocka"></span><span class="tekst">Povezivanje…</span></span>
+    <span class="sat" id="sat"></span>
+    <a href="/zaslon" id="link-zaslon">Info-zaslon</a>
+  </header>
+
+  <section class="ploca" aria-label="Upravljanje">
+    <nav class="kartice" role="tablist">
+      <button role="tab" aria-selected="true" data-k="stanice">Stanice</button>
+      <button role="tab" aria-selected="false" data-k="linije">Linije</button>
+      <button role="tab" aria-selected="false" data-k="poteskoce">Poteškoće <span class="broj" id="broj-pot" hidden></span></button>
+    </nav>
+    <div class="sadrzaj" id="sadrzaj"></div>
+  </section>
+
+  <main id="karta" aria-label="Karta vozila"></main>
+</div>
+
+<script src="/static/vendor/leaflet/leaflet.js"></script>
+<script src="/static/common.js?v=2"></script>
+<script>
+const S = {
+  kartica: "stanice", stanice: [], linije: [], obavijesti: [], vozila: [],
+  skrivene: new Set(JSON.parse(localStorageGet("skrivene") || "[]")),
+  vrste: new Set(JSON.parse(localStorageGet("vrste") || '["tram","bus"]')), dostupneVrste: [], poId: {}, upitLinije: "",
+  odabranaStanica: null, odabranaVoznja: null, upit: "", polozaj: null,
+};
+function localStorageGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
+function localStorageSet(k, v) { try { localStorage.setItem(k, v); } catch {} }
+
+const map = L.map("karta", { zoomControl: true }).setView([45.8095, 15.98], 13);
+const platno = L.canvas({ padding: 0.3 });
+const sloj = new SlojTramvaja(map, { onClick: (id) => otvoriVoznju(id) });
+const trase = L.layerGroup().addTo(map);
+const stanicaSloj = L.layerGroup();
+let odabranaOznaka = null;
+
+async function init() {
+  const meta = await API.get("/api/meta");
+  L.tileLayer(meta.tiles.url, { attribution: meta.tiles.attribution, maxZoom: 19 }).addTo(map);
+  document.getElementById("demo").hidden = !meta.demo;
+  const [shapes, stanice, linije] = await Promise.all([API.get("/api/shapes"), API.get("/api/stops"), API.get("/api/lines")]);
+  S.stanice = stanice; postaviLinije(linije);
+  S.dostupneVrste = meta.kinds;
+  crtajVrste();
+  const granice = [];
+  for (const s of shapes) {
+    const bus = s.kind === "bus";
+    L.polyline(s.points, { color: bus ? "#5b7299" : S.poId[s.route_id]?.color || "#1565c0", weight: bus ? 2.5 : 4,
+      opacity: bus ? 0.4 : 0.6, interactive: false, _rid: s.route_id, _kind: s.kind, renderer: platno }).addTo(trase);
+    if (!bus) granice.push(...s.points);
+  }
+  if (granice.length) map.fitBounds(granice, { padding: [20, 20] });
+  for (const st of stanice) {
+    L.circleMarker([st.lat, st.lon], { radius: 4, color: "#0e2f5c", weight: 2, fillColor: "#fff", fillOpacity: 1, renderer: platno, _kinds: st.kinds })
+      .bindTooltip(st.name, { className: "oznaka-stanice", direction: "top" })
+      .on("click", () => otvoriStanicu(st.id))
+      .addTo(stanicaSloj);
+  }
+  map.on("zoomend", pokaziStanice);
+  primijeniFiltre();
+
+  const p = new URLSearchParams(location.search);
+  if (p.get("stanica")) otvoriStanicu(p.get("stanica"));
+  osvjeziVozila(); osvjeziObavijesti(); crtaj();
+  setInterval(osvjeziVozila, 5000);
+  setInterval(osvjeziObavijesti, 30000);
+  setInterval(() => { if (S.odabranaStanica) ucitajDolaske(); if (S.odabranaVoznja) ucitajVoznju(); }, 15000);
+  setInterval(() => (document.getElementById("sat").textContent = satTekst()), 1000);
+}
+
+function postaviLinije(linije) {
+  S.linije = linije;
+  S.poId = Object.fromEntries(linije.map((l) => [l.id, l]));
+}
+
+function vidljivo(v) { return S.vrste.has(v.kind) && !S.skrivene.has(v.route_id); }
+
+function crtajVrste() {
+  const el = document.getElementById("vrste");
+  if (S.dostupneVrste.length < 2) { el.hidden = true; return; }
+  el.innerHTML = S.dostupneVrste.map((k) => `<button data-k="${k}" aria-pressed="${S.vrste.has(k)}">${VRSTA[k].mn[0].toUpperCase() + VRSTA[k].mn.slice(1)}</button>`).join("");
+  el.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+    const k = b.dataset.k;
+    if (S.vrste.has(k) && S.vrste.size > 1) S.vrste.delete(k); else S.vrste.add(k);
+    localStorageSet("vrste", JSON.stringify([...S.vrste]));
+    crtajVrste(); primijeniFiltre();
+    if (!S.odabranaStanica && !S.odabranaVoznja) crtaj();
+  }));
+}
+
+function pokaziStanice() {
+  // s autobusima ima puno stanica, pa se pojavljuju tek pri većem uvećanju
+  const prag = S.vrste.has("bus") ? 15 : 14;
+  map.getZoom() >= prag ? stanicaSloj.addTo(map) : stanicaSloj.remove();
+}
+
+function primijeniFiltre() {
+  sloj.azuriraj(S.vozila, vidljivo);
+  trase.eachLayer((p) => {
+    const vid = S.vrste.has(p.options._kind) && !S.skrivene.has(p.options._rid);
+    const bus = p.options._kind === "bus";
+    p.setStyle({ opacity: vid ? (bus ? 0.4 : 0.6) : 0 });
+  });
+  stanicaSloj.eachLayer((m) => {
+    const vid = m.options._kinds.some((k) => S.vrste.has(k));
+    m.setStyle({ opacity: vid ? 1 : 0, fillOpacity: vid ? 1 : 0 });
+    m.options.interactive = vid;
+  });
+  pokaziStanice();
+}
+
+async function osvjeziVozila() {
+  try {
+    const [d, meta] = await Promise.all([API.get("/api/vehicles"), API.get("/api/meta")]);
+    S.vozila = d.vehicles;
+    sloj.azuriraj(S.vozila, vidljivo);
+    const st = document.getElementById("status");
+    const uzivo = S.vozila.filter((v) => v.live).length;
+    const poVrsti = S.dostupneVrste.map((k) => brojVozila(S.vozila.filter((v) => v.kind === k).length, k)).join(" i ");
+    st.innerHTML = meta.rt_ok
+      ? `<span class="uzivo-tocka"></span><span class="tekst">Na mreži ${poVrsti}, ${uzivo} s podacima uživo</span>`
+      : `<span class="uzivo-tocka" style="background:var(--upozorenje);animation:none"></span><span class="tekst">Prikaz prema voznom redu</span>`;
+  } catch (e) {
+    document.getElementById("status").innerHTML = `<span class="uzivo-tocka" style="background:var(--kriticno);animation:none"></span><span class="tekst">Poslužitelj nije dostupan</span>`;
+  }
+}
+
+async function osvjeziObavijesti() {
+  try {
+    S.obavijesti = await API.get("/api/alerts");
+    postaviLinije(await API.get("/api/lines"));
+    const n = S.obavijesti.filter((a) => a.severity !== "info").length;
+    const b = document.getElementById("broj-pot");
+    b.hidden = !n; b.textContent = n;
+    if (!S.odabranaStanica && !S.odabranaVoznja && S.kartica !== "stanice") crtaj();
+  } catch {}
+}
+
+// ---------------------------------------------------------------- ploča
+document.querySelectorAll(".kartice button").forEach((b) =>
+  b.addEventListener("click", () => {
+    S.kartica = b.dataset.k; S.odabranaStanica = null; S.odabranaVoznja = null;
+    document.querySelectorAll(".kartice button").forEach((x) => x.setAttribute("aria-selected", x === b));
+    crtaj();
+  })
+);
+
+function crtaj() {
+  const el = document.getElementById("sadrzaj");
+  if (S.odabranaVoznja) return;
+  if (S.odabranaStanica) return;
+  if (S.kartica === "stanice") {
+    el.innerHTML = `
+      <input class="trazi" id="trazi" type="search" placeholder="Upišite naziv stanice" value="${esc(S.upit)}" autocomplete="off">
+      <button class="gumb-tekst" id="blizu">Prikaži stanice u blizini</button>
+      <ul class="popis" id="popis"></ul>`;
+    const ui = document.getElementById("trazi");
+    ui.addEventListener("input", () => { S.upit = ui.value; popisStanica(); });
+    document.getElementById("blizu").addEventListener("click", blizu);
+    popisStanica();
+  } else if (S.kartica === "linije") {
+    el.innerHTML = `<input class="trazi" id="trazi-liniju" type="search" placeholder="Broj ili naziv linije" value="${esc(S.upitLinije)}" autocomplete="off"><div id="popis-linija"></div>`;
+    const ui = document.getElementById("trazi-liniju");
+    ui.addEventListener("input", () => { S.upitLinije = ui.value; popisLinija(); });
+    popisLinija();
+  } else {
+    el.innerHTML = S.obavijesti.length ? S.obavijesti.map(obavijestHtml).join("") : `<p class="prazno">Promet tramvaja odvija se bez poznatih poteškoća.</p>`;
+  }
+}
+
+function popisLinija() {
+  const q = fold(S.upitLinije.trim());
+  const el = document.getElementById("popis-linija");
+  let html = "";
+  for (const k of S.dostupneVrste) {
+    if (!S.vrste.has(k)) continue;
+    const lst = S.linije.filter((l) => l.kind === k && (!q || fold(l.line).startsWith(q) || fold(l.name).includes(q)));
+    if (!lst.length) continue;
+    const ukupno = lst.reduce((a, l) => a + l.vehicles, 0);
+    html += `<div class="podnaslov"><span>${VRSTA[k].mn[0].toUpperCase() + VRSTA[k].mn.slice(1)}</span><span>${brojVozila(ukupno, k)} na mreži</span></div>`;
+    html += lst.map((l) => `
+      <label class="linija-red">
+        ${badge(l)}
+        <span class="opis">${esc(l.name || "Linija " + l.line)}
+          <small><span class="stanje ${l.status}"></span>${brojVozila(l.vehicles, k)}${l.avg_delay != null ? ", prosječno " + kasnjenje(l.avg_delay) : ""}</small></span>
+        <input type="checkbox" data-r="${esc(l.id)}" ${S.skrivene.has(l.id) ? "" : "checked"} aria-label="Prikaži liniju ${esc(l.line)}">
+      </label>`).join("");
+  }
+  el.innerHTML = html || `<p class="prazno">Nema linije s tim brojem ili nazivom.</p>`;
+  el.querySelectorAll("input[data-r]").forEach((c) => c.addEventListener("change", () => {
+    c.checked ? S.skrivene.delete(c.dataset.r) : S.skrivene.add(c.dataset.r);
+    localStorageSet("skrivene", JSON.stringify([...S.skrivene]));
+    primijeniFiltre();
+  }));
+}
+
+function obavijestHtml(a) {
+  const lin = (a.routes || []).map((r) => S.poId[r]).filter(Boolean).map((l) => badge(l)).join(" ");
+  return `<article class="obavijest sev-${esc(a.severity || "info")}">
+    <h3>${lin} ${esc(a.title)}</h3>${a.text ? `<p>${esc(a.text)}</p>` : ""}
+    <div class="izvor">${SEV_NAZIV[a.severity] || "Obavijest"}, izvor: ${IZVOR_NAZIV[a.source] || a.source}</div></article>`;
+}
+
+function popisStanica() {
+  let lst = S.stanice.filter((s) => s.kinds.some((k) => S.vrste.has(k)));
+  if (S.upit) lst = lst.filter((s) => fold(s.name).includes(fold(S.upit)));
+  if (S.polozaj) lst = [...lst].sort((a, b) => dist(a) - dist(b));
+  document.getElementById("popis").innerHTML = lst.slice(0, 80).map((s) => `
+    <li><button data-s="${esc(s.id)}"><span class="ime">${esc(s.name)}</span>
+      ${S.polozaj ? `<span class="udaljenost">${Math.round(dist(s))} m</span>` : ""}
+      <span class="linije">${badgeviZaRute(s.routes.filter((r) => S.vrste.has(S.poId[r]?.kind)), S.poId, 6)}</span></button></li>`).join("")
+    || `<li class="prazno">Nema stanice s tim nazivom. Pokušajte s dijelom naziva, npr. „kvater“.</li>`;
+  document.querySelectorAll("#popis button").forEach((b) => b.addEventListener("click", () => otvoriStanicu(b.dataset.s)));
+}
+function dist(s) { return S.polozaj ? map.distance(S.polozaj, [s.lat, s.lon]) : 0; }
+function blizu() {
+  if (!navigator.geolocation) return;
+  navigator.geolocation.getCurrentPosition((p) => {
+    S.polozaj = [p.coords.latitude, p.coords.longitude];
+    L.circleMarker(S.polozaj, { radius: 7, color: "#fff", fillColor: "#ffc629", fillOpacity: 1, weight: 3 }).addTo(map);
+    map.setView(S.polozaj, 15);
+    popisStanica();
+  }, () => alert("Lokacija nije dostupna. Dopustite pristup lokaciji u pregledniku."));
+}
+
+// ---------------------------------------------------------------- stanica
+async function otvoriStanicu(id) {
+  S.odabranaStanica = id; S.odabranaVoznja = null;
+  const st = S.stanice.find((s) => s.id === id);
+  if (st) {
+    map.setView([st.lat, st.lon], Math.max(map.getZoom(), 15));
+    if (odabranaOznaka) odabranaOznaka.remove();
+    odabranaOznaka = L.circleMarker([st.lat, st.lon], { radius: 11, color: "#ffc629", weight: 4, fill: false }).addTo(map);
+  }
+  document.getElementById("sadrzaj").innerHTML = `<p class="prazno">Učitavanje dolazaka…</p>`;
+  ucitajDolaske();
+}
+
+async function ucitajDolaske() {
+  const id = S.odabranaStanica;
+  let d;
+  try { d = await API.get(`/api/arrivals?stop=${encodeURIComponent(id)}&limit=25`); } catch { return; }
+  if (S.odabranaStanica !== id) return;
+  const ob = S.obavijesti.filter((a) => (a.routes || []).some((r) => d.lines.some((l) => l.id === r)) || (a.stops || []).includes(d.stop.name));
+  document.getElementById("sadrzaj").innerHTML = `
+    <button class="natrag" id="natrag">← Sve stanice</button>
+    <div class="naslov-stanice"><h2>${esc(d.stop.name)}</h2></div>
+    <div class="linije" style="display:flex;flex-wrap:wrap;gap:.3rem;margin-bottom:.75rem">${d.lines.map((l) => badge(l)).join("")}</div>
+    ${ob.map(obavijestHtml).join("")}
+    <ul class="dolasci">${d.arrivals.filter((a) => S.vrste.has(a.kind)).map(dolazakHtml).join("") || `<li class="prazno">U sljedećih 90 minuta nema polazaka s ove stanice.</li>`}</ul>
+    <div class="akcije"><a href="/zaslon?stanica=${encodeURIComponent(d.stop.id)}">Otvori kao info-zaslon</a></div>`;
+  document.getElementById("natrag").addEventListener("click", () => { S.odabranaStanica = null; odabranaOznaka?.remove(); crtaj(); });
+  document.querySelectorAll(".dolazak[data-t]").forEach((r) => r.addEventListener("click", () => otvoriVoznju(r.dataset.t)));
+}
+
+function dolazakHtml(a) {
+  const m = minute(a.eta_s);
+  const k = a.canceled ? "otkazano" : a.live ? kasnjenje(a.delay) : "prema voznom redu";
+  return `<li class="dolazak ${a.canceled ? "otkazan" : ""}" data-t="${esc(a.trip_id)}" style="cursor:pointer">
+    ${badge(a)}
+    <span class="smjer">${esc(a.headsign)}<small>${a.live ? '<span class="uzivo-tocka"></span> ' : ""}${esc(a.expected)} <span class="${a.delay >= 120 ? "kasni" : ""}">${k}</span></small></span>
+    <span class="min">${m.stize ? "stiže" : `${m.tekst}<small>min</small>`}</span></li>`;
+}
+
+// ---------------------------------------------------------------- vožnja (klik na tramvaj)
+async function otvoriVoznju(id) { S.odabranaVoznja = id; ucitajVoznju(true); }
+async function ucitajVoznju(centriraj = false) {
+  const id = S.odabranaVoznja;
+  let t;
+  try { t = await API.get(`/api/trip/${encodeURIComponent(id)}`); } catch { S.odabranaVoznja = null; return; }
+  if (S.odabranaVoznja !== id) return;
+  const v = S.vozila.find((x) => x.id === id);
+  if (centriraj && v) map.panTo([v.lat, v.lon]);
+  const k = t.live ? kasnjenje(t.delay) : "prema voznom redu";
+  document.getElementById("sadrzaj").innerHTML = `
+    <button class="natrag" id="natrag">← Natrag</button>
+    <div class="naslov-stanice">${badge(t)}<h2>${esc(t.headsign)}</h2></div>
+    <p style="margin:0;color:var(--magla)">${t.live ? '<span class="uzivo-tocka"></span> ' : ""}${k}${v && v.vehicle ? `, vozilo ${esc(v.vehicle)}` : ""}</p>
+    <ol class="voznja-stanice" style="--boja:${esc(t.color)}">${t.stops.map((s) => `
+      <li class="${s.passed ? "prosla" : ""}"><span class="kruzic"></span><span>${esc(s.name)}</span><span class="vrijeme">${esc(s.time)}</span></li>`).join("")}</ol>`;
+  document.getElementById("natrag").addEventListener("click", () => {
+    S.odabranaVoznja = null;
+    if (S.odabranaStanica) ucitajDolaske(); else crtaj();
+  });
+}
+
+init().catch((e) => (document.getElementById("sadrzaj").innerHTML = `<p class="prazno">Poslužitelj nije dostupan: ${esc(e.message)}</p>`));
+</script>
+</body>
+</html>

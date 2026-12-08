@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="hr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Obavijesti o prometu — Tramvaj uživo</title>
+<link rel="stylesheet" href="/static/style.css?v=2">
+</head>
+<body>
+<main class="admin">
+  <h1>Obavijesti o prometu</h1>
+  <p class="uvod">Ovdje unosite obavijesti o radovima, zastojima i izmjenama trasa. Prikazuju se na karti i na info-zaslonima stanica kroz koje prolaze odabrane linije.</p>
+
+  <div id="prijava">
+    <label for="token">Pristupni token</label>
+    <input type="password" id="token" autocomplete="current-password">
+    <button class="gumb" id="prijavi">Prijavi se</button>
+    <p class="greska" id="greska-prijava"></p>
+  </div>
+
+  <div id="uredivanje" hidden>
+    <h2>Aktivne obavijesti</h2>
+    <div id="popis"></div>
+
+    <h2>Nova obavijest</h2>
+    <label for="naslov">Naslov</label>
+    <input type="text" id="naslov" placeholder="npr. Radovi u Savskoj ulici">
+    <label for="tekst">Opis</label>
+    <textarea id="tekst" placeholder="Što se događa i kako putnici mogu zaobići poteškoću"></textarea>
+    <label>Linije na koje se odnosi (bez odabira vrijedi za sve)</label>
+    <div class="izbor-linija" id="linije"></div>
+    <label for="ozbiljnost">Važnost</label>
+    <select id="ozbiljnost">
+      <option value="info">Obavijest</option>
+      <option value="warning">Upozorenje</option>
+      <option value="critical">Zastoj</option>
+    </select>
+    <label for="do">Vrijedi do (prazno = do uklanjanja)</label>
+    <input type="datetime-local" id="do">
+    <button class="gumb" id="spremi">Objavi obavijest</button>
+    <p class="greska" id="greska"></p>
+  </div>
+</main>
+<script src="/static/common.js?v=2"></script>
+<script>
+let TOKEN = sessionStorage.getItem("tok") || "";
+async function zahtjev(metoda, put, tijelo) {
+  const r = await fetch(put, { method: metoda, headers: { "Content-Type": "application/json", "X-Admin-Token": TOKEN }, body: tijelo ? JSON.stringify(tijelo) : undefined });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  return r.json();
+}
+async function prijava() {
+  try {
+    await zahtjev("GET", "/api/admin/alerts");
+    sessionStorage.setItem("tok", TOKEN);
+    document.getElementById("prijava").hidden = true;
+    document.getElementById("uredivanje").hidden = false;
+    const linije = await API.get("/api/lines");
+    const grupa = (k, naslov) => {
+      const l = linije.filter((x) => x.kind === k);
+      return l.length ? `<div style="flex-basis:100%;color:var(--magla);margin-top:.4rem">${naslov}</div>` +
+        l.map((x) => `<label><input type="checkbox" value="${esc(x.id)}"> ${badge(x)}</label>`).join("") : "";
+    };
+    document.getElementById("linije").innerHTML = grupa("tram", "Tramvaji") + grupa("bus", "Autobusi");
+    popis();
+  } catch (e) {
+    document.getElementById("greska-prijava").textContent = e.message;
+  }
+}
+async function popis() {
+  const lst = await zahtjev("GET", "/api/admin/alerts");
+  document.getElementById("popis").innerHTML = lst.length ? lst.map((a) => `
+    <article class="obavijest sev-${esc(a.severity)}"><h3>${esc(a.title)}</h3><p>${esc(a.text)}</p>
+    <div class="izvor">Linije: ${a.routes.length ? esc(a.routes.join(", ")) : "sve"}${a.until ? ", vrijedi do " + new Date(a.until * 1000).toLocaleString("hr-HR") : ""}</div>
+    <button class="gumb sporedni" data-id="${esc(a.id)}">Ukloni obavijest</button></article>`).join("") : `<p class="prazno">Nema ručno unesenih obavijesti.</p>`;
+  document.querySelectorAll("#popis button[data-id]").forEach((b) => b.addEventListener("click", async () => { await zahtjev("DELETE", `/api/admin/alerts/${b.dataset.id}`); popis(); }));
+}
+document.getElementById("prijavi").addEventListener("click", () => { TOKEN = document.getElementById("token").value; prijava(); });
+document.getElementById("spremi").addEventListener("click", async () => {
+  const doV = document.getElementById("do").value;
+  try {
+    await zahtjev("POST", "/api/admin/alerts", {
+      title: document.getElementById("naslov").value, text: document.getElementById("tekst").value,
+      routes: [...document.querySelectorAll("#linije input:checked")].map((c) => c.value),
+      severity: document.getElementById("ozbiljnost").value, until: doV ? Math.floor(new Date(doV).getTime() / 1000) : null,
+    });
+    document.getElementById("naslov").value = ""; document.getElementById("tekst").value = ""; document.getElementById("greska").textContent = "";
+    popis();
+  } catch (e) { document.getElementById("greska").textContent = e.message; }
+});
+if (TOKEN) prijava();
+</script>
+</body>
+</html>
