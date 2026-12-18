@@ -10,18 +10,21 @@
     "apk": "node build.mjs && npx cap sync android && cd android && gradlew assembleDebug"
   },
   "dependencies": {
-    "@capacitor/android": "^7.0.0",
-    "@capacitor/core": "^7.0.0",
-    "@capacitor/geolocation": "^7.0.0",
-    "@capacitor/splash-screen": "^7.0.0",
-    "@capacitor/status-bar": "^7.0.0",
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/geolocation": "^9.0.1",
+    "@capacitor/splash-screen": "^9.0.2",
+    "@capacitor/status-bar": "^9.0.2",
     "fflate": "^0.8.2",
     "gtfs-realtime-bindings": "^1.1.1",
     "leaflet": "^1.9.4"
   },
   "devDependencies": {
-    "@capacitor/cli": "^7.0.0",
+    "@capacitor/cli": "^9.2.0",
     "esbuild": "^0.24.0",
     "http-server": "^14.1.1"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }
