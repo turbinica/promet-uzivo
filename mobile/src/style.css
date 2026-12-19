@@ -63,6 +63,8 @@ button { cursor: pointer; }
   box-shadow: 0 -4px 20px rgba(10,35,70,.45); display: flex; flex-direction: column; transform: translateY(calc(92dvh - var(--visina, 40dvh)));
   transition: transform .28s cubic-bezier(.2,.8,.2,1); will-change: transform; }
 .ploca.vuce { transition: none; }
+.ploca.spustena .sadrzaj { visibility: hidden; }
+.rucka { cursor: pointer; }
 .rucka { padding: .55rem 0 .3rem; display: grid; place-items: center; touch-action: none; flex: none; }
 .rucka span { width: 2.6rem; height: 5px; border-radius: 3px; background: var(--plava-crta); }
 .kartice { display: flex; border-bottom: 1px solid var(--plava-crta); flex: none; touch-action: none; }

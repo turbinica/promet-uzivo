@@ -135,7 +135,7 @@ map.on("moveend", crtajVozila);
 
 // Karta je dijelom pokrivena donjom pločom, pa točku postavljamo u sredinu vidljivog dijela
 function centriraj(ll, zoom) {
-  const vidljivo = innerHeight - Math.min(VISINE[visina], 0.6) * innerHeight;
+  const vidljivo = innerHeight - Math.min(udio(visina), 0.6) * innerHeight;
   map.setView(ll, zoom ?? map.getZoom(), { animate: false });
   map.panBy([0, innerHeight / 2 - vidljivo / 2], { animate: false });
 }
@@ -158,18 +158,35 @@ map.on("zoomend", pokaziStanice);
 // ------------------------------------------------------------------ donja ploča
 const VISINE = { mala: 0.3, srednja: 0.55, velika: 0.92 };
 let visina = "mala";
-function postaviVisinu(v) {
-  visina = v;
-  $("ploca").style.setProperty("--visina", `${VISINE[v] * 100}dvh`);
+let prijeSpustanja = "mala"; // na koju se visinu ploča vraća kad je podignemo
+// "spustena": vide se samo ručka i kartice (Stanice, Linije, Poteškoće)
+function spustenaPx() {
+  let sond = $("sigurno-sonda");
+  if (!sond) {
+    sond = document.createElement("div");
+    sond.id = "sigurno-sonda";
+    sond.style.cssText = "position:fixed;bottom:0;left:0;width:1px;height:env(safe-area-inset-bottom,0px);visibility:hidden;pointer-events:none";
+    document.body.appendChild(sond);
+  }
+  const sig = sond.offsetHeight;
+  return $("rucka").offsetHeight + $("kartice").offsetHeight + sig + 2;
 }
+function udio(v) { return v === "spustena" ? spustenaPx() / innerHeight : VISINE[v]; }
+function postaviVisinu(v) {
+  if (v !== "spustena") prijeSpustanja = v;
+  visina = v;
+  $("ploca").classList.toggle("spustena", v === "spustena");
+  $("ploca").style.setProperty("--visina", v === "spustena" ? `${spustenaPx()}px` : `${VISINE[v] * 100}dvh`);
+}
+function otvoriPlocu() { if (visina === "mala" || visina === "spustena") postaviVisinu("srednja"); }
 (function vucenje() {
   const ploca = $("ploca");
   let y0 = null, h0 = 0, t0 = 0;
-  const start = (e) => { y0 = e.touches ? e.touches[0].clientY : e.clientY; h0 = VISINE[visina] * innerHeight; t0 = Date.now(); ploca.classList.add("vuce"); };
+  const start = (e) => { y0 = e.touches ? e.touches[0].clientY : e.clientY; h0 = udio(visina) * innerHeight; t0 = Date.now(); ploca.classList.add("vuce"); };
   const pomak = (e) => {
     if (y0 == null) return;
     const y = e.touches ? e.touches[0].clientY : e.clientY;
-    const h = Math.max(innerHeight * 0.15, Math.min(innerHeight * 0.92, h0 + (y0 - y)));
+    const h = Math.max(spustenaPx(), Math.min(innerHeight * 0.92, h0 + (y0 - y)));
     ploca.style.setProperty("--visina", `${h}px`);
   };
   const kraj = (e) => {
@@ -179,10 +196,12 @@ function postaviVisinu(v) {
     const h = h0 + dy;
     ploca.classList.remove("vuce");
     y0 = null;
-    if (Math.abs(dy) < 6) { postaviVisinu(visina === "mala" ? "srednja" : visina); return; }
+    // dodir ručke: spusti ploču do kartica, ili je vrati gore
+    if (Math.abs(dy) < 6) { postaviVisinu(visina === "spustena" ? prijeSpustanja : "spustena"); return; }
+    const redom = ["spustena", "mala", "srednja", "velika"];
     let cilj;
-    if (brzo) cilj = dy > 0 ? (visina === "mala" ? "srednja" : "velika") : (visina === "velika" ? "srednja" : "mala");
-    else cilj = Object.entries(VISINE).sort((a, b) => Math.abs(a[1] * innerHeight - h) - Math.abs(b[1] * innerHeight - h))[0][0];
+    if (brzo) cilj = redom[Math.max(0, Math.min(3, redom.indexOf(visina) + (dy > 0 ? 1 : -1)))];
+    else cilj = redom.slice().sort((a, b) => Math.abs(udio(a) * innerHeight - h) - Math.abs(udio(b) * innerHeight - h))[0];
     postaviVisinu(cilj);
   };
   for (const el of [$("rucka")]) {
@@ -198,7 +217,7 @@ function postaviVisinu(v) {
 document.querySelectorAll("#kartice button").forEach((b) => b.addEventListener("click", () => {
   S.kartica = b.dataset.k;
   if (S.pogled.v !== "pocetna") idi({ v: "pocetna" }, true); else crtaj();
-  if (visina === "mala") postaviVisinu("srednja");
+  otvoriPlocu();
 }));
 function oznaciKartice() {
   document.querySelectorAll("#kartice button").forEach((x) => x.setAttribute("aria-selected", S.pogled.v === "pocetna" && x.dataset.k === S.kartica));
@@ -309,7 +328,7 @@ function dolazakHtml(a) {
 async function prikaziStanicu(id, centrirajKartu) {
   const st = S.stanice.find((s) => s.id === id);
   if (st && centrirajKartu) {
-    if (visina === "mala") postaviVisinu("srednja");
+    otvoriPlocu();
     oznakaStanice?.remove();
     oznakaStanice = L.circleMarker([st.lat, st.lon], { radius: 12, color: "#ffc629", weight: 4, fill: false }).addTo(map);
     centriraj([st.lat, st.lon], Math.max(map.getZoom(), 16));
@@ -341,7 +360,7 @@ async function prikaziVoznju(id, centrirajKartu) {
   if (S.pogled.v !== "voznja" || S.pogled.id !== id) return;
   if (!t) { $("sadrzaj").innerHTML = `<button class="natrag" id="natrag">← Natrag</button><p class="prazno">Ova vožnja je završila.</p>`; $("natrag").onclick = () => history.back(); return; }
   const v = S.vozila.find((x) => x.id === id);
-  if (centrirajKartu && v) { if (visina === "mala") postaviVisinu("srednja"); centriraj([v.lat, v.lon]); }
+  if (centrirajKartu && v) { otvoriPlocu(); centriraj([v.lat, v.lon]); }
   $("sadrzaj").innerHTML = `
     <div class="ljepljivo"><button class="natrag" id="natrag">← Natrag</button>
     <div class="zaglavlje-stanice" style="align-items:center">${badge(t)}<h2 style="margin:0">${esc(t.headsign)}</h2></div>
