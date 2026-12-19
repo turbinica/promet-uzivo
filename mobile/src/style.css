@@ -63,6 +63,8 @@ button { cursor: pointer; }
   box-shadow: 0 -4px 20px rgba(10,35,70,.45); display: flex; flex-direction: column; transform: translateY(calc(92dvh - var(--visina, 40dvh)));
   transition: transform .28s cubic-bezier(.2,.8,.2,1); will-change: transform; }
 .ploca.vuce { transition: none; }
+.ploca.spustena .sadrzaj { visibility: hidden; }
+.rucka { cursor: pointer; }
 .rucka { padding: .55rem 0 .3rem; display: grid; place-items: center; touch-action: none; flex: none; }
 .rucka span { width: 2.6rem; height: 5px; border-radius: 3px; background: var(--plava-crta); }
 .kartice { display: flex; border-bottom: 1px solid var(--plava-crta); flex: none; touch-action: none; }
@@ -146,3 +148,15 @@ button { cursor: pointer; }
 .zaslon .red .min small { font-size: .5em; margin-left: .08em; }
 .zaslon .traka { margin-top: .8rem; background: var(--plava-duboka); border-left: 5px solid var(--sev, var(--uredu)); border-radius: 0 var(--r) var(--r) 0; padding: .7rem .9rem; font-size: 1rem; }
 .zaslon .zatvori { background: none; border: 1px solid var(--magla); border-radius: var(--r); padding: .45rem .9rem; color: var(--kreda); }
+
+/* izgled karte */
+.izgled-gumb { position: fixed; z-index: 1000; right: .75rem; top: calc(var(--sigurno-gore) + 6.4rem); }
+.izgled-gumb::after { content: attr(data-naziv); position: absolute; right: 3rem; background: var(--plava-duboka); color: var(--kreda);
+  font-size: .72rem; font-weight: 700; padding: .15rem .5rem; border-radius: 999px; white-space: nowrap; }
+body[data-podloga="carto"][data-izgled="game"] .leaflet-tile-pane { filter: sepia(1) hue-rotate(155deg) saturate(2.6) brightness(.95) contrast(1.15); }
+/* bez CARTO ključa: svijetli OSM pretvoren u tamni */
+body[data-podloga="osm"][data-izgled="noc"] .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.6); }
+body[data-podloga="osm"][data-izgled="game"] .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.8) contrast(1.1) sepia(.6) hue-rotate(150deg) saturate(2.2); }
+body[data-izgled="noc"] .leaflet-container, body[data-izgled="game"] .leaflet-container { background: #0b0f17; }
+body[data-izgled="noc"] .leaflet-control-attribution, body[data-izgled="game"] .leaflet-control-attribution { background: rgba(10,15,25,.7); color: #8fa6c8; }
+body[data-izgled="noc"] .leaflet-control-attribution a, body[data-izgled="game"] .leaflet-control-attribution a { color: #c7d3e6; }

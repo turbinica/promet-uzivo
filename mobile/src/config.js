@@ -9,3 +9,7 @@ export const IZVORI_VOZNOG_REDA = [
 ];
 
 export const RT_URL = "https://zet.hr/gtfs-rt-protobuf";
+
+// Ključ za CARTO podloge karte (besplatan, carto.com/basemaps/apikey, bez računa).
+// Bez ključa karta koristi standardni OpenStreetMap s filtrima za noćni i "game" izgled.
+export const CARTO_KLJUC = "";
