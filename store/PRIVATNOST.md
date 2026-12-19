@@ -14,7 +14,7 @@ Na uređaju se spremaju vozni red, omiljene stanice i postavke prikaza. Ti podac
 Za rad aplikacija dohvaća podatke s ovih adresa:
 - **zet.hr**: vozni red i podaci o vozilima uživo (otvoreni podaci ZET-a),
 - **raw.githubusercontent.com**: rezervna kopija voznog reda,
-- **tile.openstreetmap.org**: podloga karte.
+- **basemaps.cartocdn.com**: podloga karte (CARTO, na temelju OpenStreetMap podataka).
 
 Kao i kod svakog pristupa internetu, ti poslužitelji vide IP adresu uređaja i koji se podaci traže (npr. koji dio karte). Aplikacija im ne šalje nikakve druge podatke o vama. Za njihovu obradu vrijede njihova pravila privatnosti.
 
@@ -25,4 +25,4 @@ Aplikacija nije namijenjena posebno djeci i ni od koga ne prikuplja osobne podat
 Promjene ovih pravila objavit ćemo na ovoj stranici.
 
 ## Kontakt
-Pitanja možete poslati na: [UPIŠITE E-ADRESU ZA KONTAKT]
+Pitanja možete poslati na: adam@dragonsbyte.com
