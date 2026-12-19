@@ -4,7 +4,7 @@ import { Capacitor, CapacitorHttp } from "@capacitor/core";
 import { Geolocation } from "@capacitor/geolocation";
 import { StatusBar, Style } from "@capacitor/status-bar";
 import { SplashScreen } from "@capacitor/splash-screen";
-import { IZVORI_VOZNOG_REDA, RT_URL } from "./config.js";
+import { IZVORI_VOZNOG_REDA, RT_URL, CARTO_KLJUC } from "./config.js";
 
 const NATIVE = Capacitor.isNativePlatform();
 // U pregledniku za razvoj ZET nije dostupan (CORS), pa se koriste lokalne datoteke iz mape dev/
@@ -85,9 +85,32 @@ const S = {
 
 // ------------------------------------------------------------------ karta
 const map = L.map("karta", { zoomControl: false, attributionControl: true }).setView([45.8095, 15.98], 13);
-L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-  maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> | Podaci: ZET',
-}).addTo(map);
+// Izgled karte: "dan" (svijetla, moderna), "noc" (tamna) i "game" (tamna s neon-cijan tonom).
+// S ključem: CARTO podloge (Voyager i Dark Matter). Bez ključa: OpenStreetMap + CSS filtri.
+const CARTO = (stil) => `https://basemaps.cartocdn.com/${stil}/{z}/{x}/{y}{r}.png?key=${CARTO_KLJUC}`;
+const OSM = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+const IMA_CARTO = !!CARTO_KLJUC;
+const IZGLEDI = {
+  dan:  { url: IMA_CARTO ? CARTO("rastertiles/voyager") : OSM, naziv: "Dan" },
+  noc:  { url: IMA_CARTO ? CARTO("dark_all") : OSM, naziv: "Noć" },
+  game: { url: IMA_CARTO ? CARTO("dark_all") : OSM, naziv: "Game" },
+};
+document.body.dataset.podloga = IMA_CARTO ? "carto" : "osm";
+const ATRIBUCIJA = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' +
+  (IMA_CARTO ? ' &copy; <a href="https://carto.com/attributions">CARTO</a>' : "") + " | Podaci: ZET";
+let izgled = IZGLEDI[ls.get("izgled", "dan")] ? ls.get("izgled", "dan") : "dan";
+let podloga = null;
+function postaviIzgled(k) {
+  izgled = k;
+  ls.set("izgled", k);
+  if (podloga) podloga.remove();
+  podloga = L.tileLayer(IZGLEDI[k].url, { maxZoom: IMA_CARTO ? 20 : 19, attribution: ATRIBUCIJA }).addTo(map);
+  podloga.bringToBack();
+  document.body.dataset.izgled = k;
+  const g = document.getElementById("izgled");
+  if (g) { g.setAttribute("aria-label", `Izgled karte: ${IZGLEDI[k].naziv}`); g.dataset.naziv = IZGLEDI[k].naziv; }
+}
+postaviIzgled(izgled);
 const platno = L.canvas({ padding: 0.3 });
 const trase = L.layerGroup().addTo(map);
 const stanicaSloj = L.layerGroup();
@@ -586,3 +609,9 @@ async function pokreni() {
   }
 }
 pokreni();
+
+// gumb za izgled karte: Dan → Noć → Game → Dan
+document.getElementById("izgled").addEventListener("click", () => {
+  const red = Object.keys(IZGLEDI);
+  postaviIzgled(red[(red.indexOf(izgled) + 1) % red.length]);
+});
