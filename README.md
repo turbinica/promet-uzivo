@@ -4,8 +4,19 @@
 
 > 🇭🇷 *Praćenje zagrebačkih tramvaja i autobusa uživo. Hrvatske upute: [`mobile/README.md`](mobile/README.md), [`mirror/README.md`](mirror/README.md).*
 
-<!-- Screenshots / demo GIF: add to docs/ and link here -->
-<!-- ![Live map](docs/map.png) ![Arrivals](docs/arrivals.png) ![Departure board](docs/board.png) -->
+<p>
+  <img src="docs/01-karta-grad.jpg" width="200" alt="Live map: trams and buses in the city centre">
+  <img src="docs/04-stanica-dolasci.jpg" width="200" alt="Stop view: arrivals with delays and cancelled departures">
+  <img src="docs/05-info-zaslon.jpg" width="200" alt="Full-screen departure board">
+  <img src="docs/03-poteskoce.jpg" width="200" alt="Automatically detected disruptions">
+</p>
+<p>
+  <img src="docs/02-voznja-linije.jpg" width="200" alt="Whole trip of a tram with live delay">
+  <img src="docs/06-trazilica.jpg" width="200" alt="Stop search with lines">
+  <img src="docs/07-karta-pregled.jpg" width="200" alt="Whole network overview">
+</p>
+
+*Real screenshots from a phone, 19 Dec 2026, 16:00 — note the cancelled departures detected automatically from the real-time feed.*
 
 ## The problem
 
