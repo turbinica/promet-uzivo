@@ -37,13 +37,38 @@ function kasnjenje(d) {
 }
 const ZVJ = `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4L2.8 9.5l6.4-.8z"/></svg>`;
 
+// ------------------------------------------------------------------ napredak pri pokretanju
+const OBRADA_DO = 0.92;   // do ovog udjela trake ide obrada voznog reda, ostatak je priprema karte
+let obradaOd = 0.02;      // odakle kreće obrada (nakon preuzimanja 0.45)
+let udioTrake = 0;
+/** Traka nikad ne ide unatrag. udio null = mijenja se samo tekst. */
+function napredak(tekst, udio) {
+  if (tekst != null && $("napredak").textContent !== tekst) $("napredak").textContent = tekst;
+  if (udio == null || udio <= udioTrake) return;
+  udioTrake = Math.min(1, udio);
+  $("traka").style.setProperty("--udio", udioTrake);
+  $("traka").setAttribute("aria-valuenow", Math.round(udioTrake * 100));
+}
+/** Android ne javlja koliko je preuzeto, pa se traka primiče cilju prema proteklom vremenu, a sekunde pokazuju da rad traje. */
+async function uzOdbrojavanje(naziv, posao) {
+  const t0 = Date.now(), od = udioTrake;
+  const korak = () => {
+    const s = (Date.now() - t0) / 1000;
+    napredak(`${s > 15 ? "Veza je spora, preuzimanje još traje" : naziv}…${s >= 3 ? ` ${Math.round(s)} s` : ""}`, od + (0.44 - od) * (1 - Math.exp(-s / 8)));
+  };
+  korak();
+  const sat = setInterval(korak, 250);
+  try { return await posao(); } finally { clearInterval(sat); }
+}
+const crtajSad = () => new Promise((res) => { requestAnimationFrame(() => setTimeout(res)); setTimeout(res, 100); });
+
 // ------------------------------------------------------------------ worker
 const worker = new Worker("worker.js");
 let rpcId = 0;
 const cekaju = new Map();
 worker.onmessage = (e) => {
   const d = e.data;
-  if (d.type === "progress") { $("napredak").textContent = d.text; return; }
+  if (d.type === "progress") { napredak(d.text, d.udio == null ? null : obradaOd + (OBRADA_DO - obradaOd) * d.udio); return; }
   const p = cekaju.get(d.id);
   if (!p) return;
   cekaju.delete(d.id);
@@ -505,62 +530,112 @@ async function osvjeziStanicu() {
 }
 document.addEventListener("visibilitychange", async () => {
   if (document.hidden) return;
-  if (await rpc("needsNewDay")) await rpc("reloadFromCache", { kinds: ["tram", "bus"] }).catch(() => {});
-  osvjeziRT().then(osvjeziVozila);
+  if (await rpc("needsNewDay")) await rpc("reloadFromCache", { kinds: KINDS }).catch(() => {});
+  osvjeziRT().then(osvjeziVozila).then(osvjeziVozniRed);
 });
 
 // ------------------------------------------------------------------ pokretanje
-async function ucitajPodatke() {
-  const kinds = ["tram", "bus"];
-  const info = await rpc("cacheInfo", { kinds });
-  const star = Date.now() - info.zipStamp > ZIP_MAX_AGE;
-  // nakon neuspjelog pokušaja ne preuzimamo ponovno pri svakom otvaranju, nego najviše svaka 3 sata
-  const nedavnoPokusano = Date.now() - ls.get("zadnjiPokusaj", 0) < 3 * 3600 * 1000;
-  if (info.zipStamp && (!star || nedavnoPokusano) && info.modelFresh) {
-    try { return await rpc("loadCached", { kinds }); } catch {}
-  }
-  if (!info.zipStamp || (star && !nedavnoPokusano)) {
-    let neispravan = false, zadnjaGreska = "";
-    for (const izvor of IZVORI) {
-      if (!izvor.url) continue;
-      for (let i = 0; i < (izvor.pokusaja || 1); i++) {
-        $("napredak").textContent = `Preuzimanje voznog reda (${izvor.naziv})…`;
-        try {
-          const zip = await preuzmi(izvor.url, 120000);
-          const meta = await rpc("loadZip", { zip, stamp: Date.now(), kinds }, [zip.buffer]);
-          ls.set("zadnjiPokusaj", 0);
-          return { ...meta, izvor: izvor.naziv };
-        } catch (e) {
-          zadnjaGreska = e.message;
-          if (e.message === "NEISPRAVAN_VOZNI_RED" || e.message === "STARIJA_VERZIJA") neispravan = true;
-          if (e.message === "STARIJA_VERZIJA") break; // ponovni pokušaj s istog izvora ne pomaže
-        }
+const KINDS = ["tram", "bus"];
+const SAT = 3600 * 1000;
+
+/** Preuzima prvi ispravan vozni red i predaje ga funkciji obradi(zip). */
+async function preuzmiVozniRed(obradi, uz = (naziv, posao) => posao()) {
+  let neispravan = false, zadnjaGreska = "";
+  for (const izvor of IZVORI) {
+    if (!izvor.url) continue;
+    for (let i = 0; i < (izvor.pokusaja || 1); i++) {
+      try {
+        const zip = await uz(`Preuzimanje voznog reda (${izvor.naziv})`, () => preuzmi(izvor.url, 30000));
+        const meta = await obradi(zip);
+        ls.set("zadnjiPokusaj", 0);
+        return meta;
+      } catch (e) {
+        zadnjaGreska = e.message;
+        // isti izvor bi opet dao isti neispravan paket, pa odmah idemo na sljedeći
+        if (e.message === "NEISPRAVAN_VOZNI_RED" || e.message === "STARIJA_VERZIJA") { neispravan = true; break; }
       }
     }
-    ls.set("zadnjiPokusaj", Date.now());
-    if (!info.zipStamp) {
-      if (neispravan) throw new Error("ZET trenutačno objavljuje neispravan vozni red, a rezervni izvor nije dostupan. Pokušajte ponovno kasnije.");
-      throw new Error(`Vozni red nije preuzet (${zadnjaGreska}). Provjerite internetsku vezu.`);
-    }
-    // inače: zadržavamo spremljeni vozni red
   }
-  return await rpc("reloadFromCache", { kinds });
+  ls.set("zadnjiPokusaj", Date.now());
+  if (neispravan) throw new Error("ZET trenutačno objavljuje neispravan vozni red, a rezervni izvor nije dostupan. Pokušajte ponovno kasnije.");
+  throw new Error(`Vozni red nije preuzet (${zadnjaGreska}). Provjerite internetsku vezu.`);
+}
+
+async function ucitajPodatke() {
+  const info = await rpc("cacheInfo", { kinds: KINDS });
+  if (info.zipStamp) {
+    // Spremljeno se prikazuje odmah; noviji vozni red preuzima se u pozadini (osvjeziVozniRed).
+    if (info.modelUpotrebljiv) { try { return await rpc("loadCached", { kinds: KINDS }); } catch {} }
+    try { return await rpc("reloadFromCache", { kinds: KINDS }); } catch {}
+  }
+  return preuzmiVozniRed((zip) => {
+    obradaOd = 0.45;
+    return rpc("loadZip", { zip, stamp: Date.now(), kinds: KINDS }, [zip.buffer]);
+  }, uzOdbrojavanje);
+}
+
+/** U pozadini, u zasebnom workeru: preuzmi noviji vozni red ili pripremi model za današnji dan. */
+let osvjezavaSe = false;
+async function osvjeziVozniRed() {
+  if (osvjezavaSe || document.hidden) return;
+  osvjezavaSe = true;
+  let w;
+  const pozovi = (type, args, transfer) => new Promise((res, rej) => {
+    w ||= new Worker("worker.js");
+    w.onmessage = (e) => { if (e.data.id) e.data.ok ? res(e.data.result) : rej(new Error(e.data.error)); };
+    w.onerror = (e) => rej(new Error(e.message));
+    w.postMessage({ id: 1, type, args }, transfer || []);
+  });
+  try {
+    const info = await rpc("cacheInfo", { kinds: KINDS });
+    const star = Date.now() - info.zipStamp > ZIP_MAX_AGE;
+    // nakon neuspjelog pokušaja preuzimamo najviše svaka 3 sata
+    const nedavnoPokusano = Date.now() - ls.get("zadnjiPokusaj", 0) < 3 * SAT;
+    const staraVerzija = (await rpc("status")).version;
+    let meta = null;
+    if (star && !nedavnoPokusano) {
+      meta = await preuzmiVozniRed((zip) => pozovi("loadZip", { zip, stamp: Date.now(), kinds: KINDS, cekaj: true }, [zip.buffer])).catch(() => null);
+    }
+    if (!meta && !info.modelSvjez) meta = await pozovi("reloadFromCache", { kinds: KINDS, cekaj: true });
+    if (!meta) return;
+    await rpc("loadCached", { kinds: KINDS });
+    if (meta.version !== staraVerzija) { S.dostupne = meta.kinds; await pripremiKartu(); }
+    await osvjeziRT(); await osvjeziVozila();
+  } catch (e) { console.warn("Osvježavanje voznog reda:", e.message); }
+  finally { w?.terminate(); osvjezavaSe = false; }
 }
 
 async function uveziDatoteku(f) {
   if (!f) return;
   $("greska-ucitavanja").innerHTML = "";
-  $("napredak").textContent = "Učitavanje datoteke…";
+  udioTrake = 0; obradaOd = 0.02; $("traka").hidden = false;
+  napredak("Učitavanje datoteke…", 0.01);
   try {
     const zip = new Uint8Array(await f.arrayBuffer());
-    await rpc("loadZip", { zip, stamp: Date.now(), kinds: ["tram", "bus"], manual: true }, [zip.buffer]);
+    await rpc("loadZip", { zip, stamp: Date.now(), kinds: KINDS, manual: true, cekaj: true }, [zip.buffer]);
     location.reload();
   } catch (e) {
-    $("napredak").textContent = "";
+    $("napredak").textContent = ""; $("traka").hidden = true;
     const poruka = e.message === "NEISPRAVAN_VOZNI_RED" ? "Ova datoteka nema polazaka za danas." : `Datoteka nije ispravan vozni red (${e.message}).`;
     $("greska-ucitavanja").innerHTML = `<p class="greska">${esc(poruka)}</p><button class="gumb" id="natrag-uvoz">Natrag</button>`;
     $("natrag-uvoz").onclick = () => location.reload();
   }
+}
+
+async function pripremiKartu() {
+  const [shapes, stanice, linije] = await Promise.all([rpc("shapes"), rpc("stops"), rpc("lines")]);
+  S.stanice = stanice; S.linije = linije; S.poId = Object.fromEntries(linije.map((l) => [l.id, l]));
+  trase.clearLayers(); stanicaSloj.clearLayers();
+  for (const s of shapes) {
+    const bus = s.kind === "bus";
+    L.polyline(s.points, { color: bus ? "#5b7299" : S.poId[s.route_id]?.color, weight: bus ? 2.5 : 4, opacity: bus ? 0.4 : 0.6,
+      interactive: false, _rid: s.route_id, _kind: s.kind, renderer: platno }).addTo(trase);
+  }
+  for (const st of stanice) {
+    L.circleMarker([st.lat, st.lon], { radius: 5, color: "#0e2f5c", weight: 2, fillColor: "#fff", fillOpacity: 1, renderer: platno, _kinds: st.kinds })
+      .on("click", () => idi({ v: "stanica", id: st.id })).addTo(stanicaSloj);
+  }
+  crtajVrste(); primijeniFiltre();
 }
 
 async function pokreni() {
@@ -573,19 +648,10 @@ async function pokreni() {
   try {
     const meta = await ucitajPodatke();
     S.dostupne = meta.kinds;
-    $("napredak").textContent = "Priprema karte…";
-    const [shapes, stanice, linije] = await Promise.all([rpc("shapes"), rpc("stops"), rpc("lines")]);
-    S.stanice = stanice; S.linije = linije; S.poId = Object.fromEntries(linije.map((l) => [l.id, l]));
-    for (const s of shapes) {
-      const bus = s.kind === "bus";
-      L.polyline(s.points, { color: bus ? "#5b7299" : S.poId[s.route_id]?.color, weight: bus ? 2.5 : 4, opacity: bus ? 0.4 : 0.6,
-        interactive: false, _rid: s.route_id, _kind: s.kind, renderer: platno }).addTo(trase);
-    }
-    for (const st of stanice) {
-      L.circleMarker([st.lat, st.lon], { radius: 5, color: "#0e2f5c", weight: 2, fillColor: "#fff", fillOpacity: 1, renderer: platno, _kinds: st.kinds })
-        .on("click", () => idi({ v: "stanica", id: st.id })).addTo(stanicaSloj);
-    }
-    crtajVrste(); primijeniFiltre();
+    napredak("Priprema karte…", 0.94);
+    await crtajSad();
+    await pripremiKartu();
+    napredak(null, 1);
     history.replaceState({ v: "pocetna" }, "");
     crtaj();
     $("ucitavanje").hidden = true;
@@ -595,9 +661,11 @@ async function pokreni() {
     setInterval(osvjeziRT, RT_MS);
     setInterval(osvjeziObavijesti, 30000);
     setInterval(osvjeziStanicu, 15000);
+    setTimeout(osvjeziVozniRed, 4000);
+    setInterval(osvjeziVozniRed, SAT);
     if (S.omiljene.length === 0) lociraj(true);
   } catch (e) {
-    $("napredak").textContent = "";
+    $("napredak").textContent = ""; $("traka").hidden = true;
     $("greska-ucitavanja").innerHTML = `<p class="greska">${esc(e.message)}</p>
       <div style="display:flex;flex-direction:column;gap:.6rem;align-items:center">
         <button class="gumb" id="ponovo">Pokušaj ponovno</button>

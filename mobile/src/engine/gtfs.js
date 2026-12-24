@@ -79,6 +79,97 @@ function eachRow(bytes, cb) {
   }
 }
 
+// ------------------------------------------------------------------ polasci (stop_times.txt, oko 60 MB)
+/** Tablica kratkih nizova: isti bajtovi uvijek daju isti broj, bez stvaranja teksta za svaki redak. */
+class Tablica {
+  constructor() { this.poHashu = new Map(); this.nizovi = []; this.bajtovi = []; }
+  broj(b, a, z) {
+    let h = z - a;
+    for (let i = a; i < z; i++) h = (Math.imul(h, 31) + b[i]) | 0;
+    let lista = this.poHashu.get(h);
+    if (!lista) this.poHashu.set(h, (lista = []));
+    trazi: for (const n of lista) {
+      const c = this.bajtovi[n];
+      if (c.length !== z - a) continue;
+      for (let i = 0; i < c.length; i++) if (c[i] !== b[a + i]) continue trazi;
+      return n;
+    }
+    const c = b.slice(a, z), n = this.nizovi.length;
+    this.bajtovi.push(c); this.nizovi.push(new TextDecoder().decode(c)); lista.push(n);
+    return n;
+  }
+}
+function brojIz(b, a, z) {
+  let n = 0;
+  for (let i = a; i < z; i++) { const c = b[i] - 48; if (c >= 0 && c <= 9) n = n * 10 + c; }
+  return n;
+}
+function vrijemeIz(b, a, z) {
+  let uk = 0, n = 0;
+  for (let i = a; i < z; i++) { const c = b[i]; if (c === 58) { uk = (uk + n) * 60; n = 0; } else if (c >= 48 && c <= 57) n = n * 10 + c - 48; }
+  return uk + n;
+}
+
+/**
+ * Čita stop_times.txt izravno iz bajtova. Redci jedne vožnje gotovo uvijek dolaze zajedno,
+ * pa se vožnja traži samo kad se trip_id promijeni.
+ */
+function citajPolaske(b, tripMap, javi) {
+  const stanice = new Tablica();
+  let kap = 1 << 18, n = 0;
+  let seq = new Int32Array(kap), st = new Int32Array(kap), arr = new Int32Array(kap), dep = new Int32Array(kap);
+  const siri = (x) => { const y = new Int32Array(kap); y.set(x); return y; };
+  if (!b) return { stanice, seq, st, arr, dep };
+  const F = new Int32Array(128); // parovi početak/kraj polja u retku
+  const L = b.length, dec = new TextDecoder();
+  let p = b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf ? 3 : 0;
+  let H = null, tA = 0, tZ = 0, voznja = null, javljeno = p;
+  while (p < L) {
+    let k = 0, a = p, z = -1, nav = false;
+    for (; ; p++) {
+      const c = p < L ? b[p] : 10;
+      if (c === 34) { if (nav) z = p; else if (z < 0) a = p + 1; nav = !nav; continue; }
+      if (nav && p < L) continue;
+      if (c === 44 || c === 10) {
+        let kraj = z >= 0 ? z : p;
+        if (z < 0 && c === 10 && kraj > a && b[kraj - 1] === 13) kraj--;
+        if (k < 128) { F[k++] = a; F[k++] = kraj; }
+        a = p + 1; z = -1;
+        if (c === 10) { p++; break; }
+      }
+    }
+    if (k === 2 && F[0] === F[1]) continue; // prazan redak
+    if (!H) {
+      H = {};
+      for (let i = 0; i < k; i += 2) H[dec.decode(b.subarray(F[i], F[i + 1])).trim()] = i;
+      H = { t: H.trip_id, a: H.arrival_time, d: H.departure_time, s: H.stop_id, q: H.stop_sequence };
+      if (Object.values(H).some((x) => x == null)) throw new Error("stop_times.txt nema očekivane stupce");
+      continue;
+    }
+    if (p - javljeno > 3000000) { javljeno = p; javi(p / L); }
+    const x = F[H.t], y = F[H.t + 1];
+    let ista = y - x === tZ - tA;
+    for (let i = y - x - 1; ista && i >= 0; i--) if (b[x + i] !== b[tA + i]) ista = false;
+    if (!ista) {
+      tA = x; tZ = y;
+      voznja = tripMap.get(dec.decode(b.subarray(x, y)));
+      if (voznja) voznja.raw.push(n, n);
+    }
+    if (!voznja) continue;
+    let aa = F[H.a], az = F[H.a + 1], da = F[H.d], dz = F[H.d + 1];
+    if (aa === az) { aa = da; az = dz; }
+    if (aa === az) continue;
+    if (da === dz) { da = aa; dz = az; }
+    if (n === kap) { kap *= 2; seq = siri(seq); st = siri(st); arr = siri(arr); dep = siri(dep); }
+    seq[n] = brojIz(b, F[H.q], F[H.q + 1]);
+    st[n] = stanice.broj(b, F[H.s], F[H.s + 1]);
+    arr[n] = vrijemeIz(b, aa, az);
+    dep[n] = vrijemeIz(b, da, dz);
+    voznja.raw[voznja.raw.length - 1] = ++n;
+  }
+  return { stanice, seq, st, arr, dep, n };
+}
+
 // ------------------------------------------------------------------ kalendar
 export function servicesOn(model, day) {
   const out = new Set();
@@ -96,12 +187,13 @@ export function servicesOn(model, day) {
 // ------------------------------------------------------------------ glavno učitavanje
 /**
  * @param {Uint8Array} zipBytes
- * @param {{kinds:string[], days:Array, progress?:Function}} opt
+ * @param {{kinds:string[], days:Array, progress?:Function, provjeri?:Function}} opt
+ *   progress(tekst, udio 0–1); provjeri(verzija, brojVožnji) smije baciti grešku prije sporog dijela
  */
 export function parseGTFS(zipBytes, opt) {
   const kinds = new Set(opt.kinds || ["tram", "bus"]);
   const progress = opt.progress || (() => {});
-  progress("Raspakiravanje voznog reda…");
+  progress("Raspakiravanje voznog reda…", 0);
   const files = unzipSync(zipBytes, {
     filter: (f) => /(^|\/)(routes|trips|stop_times|stops|shapes|calendar|calendar_dates|feed_info)\.txt$/.test(f.name),
   });
@@ -144,7 +236,7 @@ export function parseGTFS(zipBytes, opt) {
   const wanted = new Set();
   for (const d of opt.days) for (const s of servicesOn(model, d)) wanted.add(s);
 
-  progress("Učitavanje vožnji…");
+  progress("Učitavanje vožnji…", 0.15);
   const tripMap = new Map();
   eachRow(get("trips.txt"), (f, h) => {
     const rid = f[h.route_id];
@@ -155,41 +247,38 @@ export function parseGTFS(zipBytes, opt) {
     });
   });
 
-  progress("Učitavanje polazaka…");
-  eachRow(get("stop_times.txt"), (f, h) => {
-    const t = tripMap.get(f[h.trip_id]);
-    if (!t) return;
-    const a = f[h.arrival_time] || f[h.departure_time];
-    if (!a) return;
-    const d = f[h.departure_time] || a;
-    t.raw.push([+f[h.stop_sequence], f[h.stop_id], hms(a), hms(d)]);
-  });
+  opt.provjeri?.(model.version, tripMap.size);
 
-  progress("Učitavanje stanica…");
-  const usedStops = new Set();
-  for (const t of tripMap.values()) for (const r of t.raw) usedStops.add(r[1]);
-  const stopIdx = new Map();
+  progress("Učitavanje polazaka…", 0.2);
+  const P = citajPolaske(get("stop_times.txt"), tripMap, (u) => progress("Učitavanje polazaka…", 0.2 + 0.55 * u));
+
+  progress("Učitavanje stanica…", 0.75);
+  const stopBroj = new Map(P.stanice.nizovi.map((id, i) => [id, i])); // stop_id → broj u tablici
+  const stopIdx = new Int32Array(P.stanice.nizovi.length).fill(-1);  // broj u tablici → indeks stanice
   eachRow(get("stops.txt"), (f, h) => {
-    const id = f[h.stop_id];
-    if (!usedStops.has(id)) return;
-    stopIdx.set(id, model.stops.length);
+    const id = f[h.stop_id], n = stopBroj.get(id);
+    if (n == null) return;
+    stopIdx[n] = model.stops.length;
     model.stops.push({ id, name: f[h.stop_name].trim(), lat: +f[h.stop_lat], lon: +f[h.stop_lon], code: (h.stop_code != null ? f[h.stop_code] : "") || "" });
   });
 
+  // Sve vožnje dijele četiri velika polja, pa je spremanje i čitanje modela puno brže.
+  const seq = new Int32Array(P.n || 0), st = new Int32Array(P.n || 0), arr = new Int32Array(P.n || 0), dep = new Int32Array(P.n || 0);
+  let o = 0;
   for (const t of tripMap.values()) {
-    t.raw.sort((x, y) => x[0] - y[0]);
-    const raw = t.raw.filter((r) => stopIdx.has(r[1]));
+    const redci = [];
+    for (let i = 0; i < t.raw.length; i += 2) for (let j = t.raw[i]; j < t.raw[i + 1]; j++) if (stopIdx[P.st[j]] >= 0) redci.push(j);
     delete t.raw;
-    if (raw.length < 2) continue;
-    t.seq = Int32Array.from(raw, (r) => r[0]);
-    t.st = Int32Array.from(raw, (r) => stopIdx.get(r[1]));
-    t.arr = Int32Array.from(raw, (r) => r[2]);
-    t.dep = Int32Array.from(raw, (r) => r[3]);
+    if (redci.length < 2) continue;
+    for (let i = 1; i < redci.length; i++) if (P.seq[redci[i]] < P.seq[redci[i - 1]]) { redci.sort((x, y) => P.seq[x] - P.seq[y]); break; }
+    const od = o;
+    for (const j of redci) { seq[o] = P.seq[j]; st[o] = stopIdx[P.st[j]]; arr[o] = P.arr[j]; dep[o] = P.dep[j]; o++; }
+    t.seq = seq.subarray(od, o); t.st = st.subarray(od, o); t.arr = arr.subarray(od, o); t.dep = dep.subarray(od, o);
     model.trips.push(t);
   }
   tripMap.clear();
 
-  progress("Učitavanje trasa…");
+  progress("Učitavanje trasa…", 0.88);
   const usedShapes = new Set(model.trips.map((t) => t.shape).filter(Boolean));
   const pts = {};
   eachRow(get("shapes.txt"), (f, h) => {
@@ -203,7 +292,7 @@ export function parseGTFS(zipBytes, opt) {
   }
 
   markNightBuses(model);
-  progress("Izračun trasa…");
+  progress("Izračun trasa…", 0.95);
   buildGeometry(model);
   return model;
 }

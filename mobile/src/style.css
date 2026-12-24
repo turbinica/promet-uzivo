@@ -34,8 +34,10 @@ button { cursor: pointer; }
 .ucitavanje { position: fixed; inset: 0; z-index: 3000; background: var(--plava); display: grid; place-items: center; text-align: center; padding: 2rem; }
 .ucitavanje h1 { font-size: 2.2rem; letter-spacing: -.03em; margin: 0 0 .25rem; font-weight: 800; }
 .ucitavanje .tramvaj-crta { width: 12rem; height: 6px; border-radius: 3px; background: var(--plava-crta); margin: 1.5rem auto 1rem; overflow: hidden; position: relative; }
-.ucitavanje .tramvaj-crta::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 30%; background: var(--signal); border-radius: 3px; animation: vozi 1.6s ease-in-out infinite; }
-@keyframes vozi { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+.ucitavanje .tramvaj-crta::before { content: ""; position: absolute; inset: 0; background: var(--signal); border-radius: 3px; transform-origin: left; transform: scaleX(var(--udio, 0)); transition: transform .35s ease-out; }
+.ucitavanje .tramvaj-crta::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 25%; background: linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent); animation: vozi 1.6s ease-in-out infinite; }
+.ucitavanje .tramvaj-crta[hidden] { display: none; }
+@keyframes vozi { from { transform: translateX(-100%); } to { transform: translateX(400%); } }
 .ucitavanje p { color: var(--magla); margin: 0; min-height: 1.4em; }
 .ucitavanje .greska { color: var(--kreda); max-width: 22rem; margin: 1rem auto; }
 .gumb { background: var(--signal); color: var(--plava-duboka); border: 0; border-radius: var(--r); padding: .75rem 1.3rem; font-weight: 800; }
